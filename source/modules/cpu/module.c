@@ -347,6 +347,13 @@ static void answer(const char *reply,unsigned seq){
  char text[256];int n;if(!reply||!*reply)return;
  n=snprintf(text,sizeof text,"%u %s %s\n",seq,mode_name(effective),message);if(n>0&&(size_t)n<sizeof text)ub_action_reply(reply,text,(size_t)n);
 }
+/* A request refused because an earlier operation is still running did
+ * nothing: its reply says so without touching the effective state and
+ * message that the published status and the running operation own. */
+static void answer_busy(const char *reply,unsigned seq){
+ char text[96];int n;if(!reply||!*reply)return;
+ n=snprintf(text,sizeof text,"%u busy a previous CPU operation is still running\n",seq);if(n>0&&(size_t)n<sizeof text)ub_action_reply(reply,text,(size_t)n);
+}
 static int begin_until(int operation,int manual,unsigned seq,const char *reply,uint64_t expires_ms){
  struct cpu_job j;char nonce[33];pid_t pid;if(pending.active)return -1;
  memset(&j,0,sizeof j);j.magic=UB_CPU_MAGIC;j.version=UB_CPU_VERSION;j.operation=(unsigned)operation;j.manual=(unsigned)manual;j.owner=owner;
@@ -463,7 +470,7 @@ static void handle_request(int op,unsigned seq,const char *reply,uint32_t expiry
    uint64_t request_deadline=(uint64_t)expiry*1000;pending.deadline=ub_now_ms()+15000;if(request_deadline<pending.deadline)pending.deadline=request_deadline;pending.timed_out=0;
    snprintf(message,sizeof message,"Off intent queued; previous native operation is still running");return;
   }else{effective=-1;snprintf(message,sizeof message,"cannot publish Off intent");}}
-  else{effective=-1;snprintf(message,sizeof message,"a previous CPU operation is still running");}
+  else{answer_busy(reply,seq);return;}
   answer(reply,seq);return;
  }
  /* A change supersedes the automatic start; a page-open query only reads,

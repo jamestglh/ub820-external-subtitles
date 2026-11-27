@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "ub.h"
 #include "poke.h"
+#include "storage.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -198,6 +199,9 @@ void ub_core_start(void){
 void ub_core_tick(void){
  struct ub_module *m;struct ub_part *p;
  ub_injector_poll();
+ /* A USB tool kept past its deadline is reaped here, whatever modules are
+  * enabled: its exit removes the private RAM copies it may still hold. */
+ ub_stick_reap();
  scan();
  for(struct ub_module *const *mm=ub_modules;(m=*mm);mm++)
   if(!m->enabled&&m->disabled_step)m->disabled_step(m);

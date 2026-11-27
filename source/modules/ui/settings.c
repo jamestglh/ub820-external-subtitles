@@ -139,18 +139,35 @@ void ub_hook_build_record(uint32_t *rec,uint32_t *panel,int id){
  ub_original_build_record(rec,panel,id==(int)TILE_ID?SYSTEM_CATEGORY:id);
  if(rec&&panel&&append_tile(rec)>=0)panel[0x1f]=rec[R_COUNT];
 }
-/* Late-install recovery only: an existing window may predate our builder
- * hook. Use the native row factory, and publish a new row only after success. */
+/* A row button the window no longer shows. The native row factory
+ * (FUN_000bea0c) takes a reference and keeps it in the window's data
+ * (gtk_object_set_data_full(window, name, button, gtk_widget_unref)). The
+ * window builder (FUN_000bf070) replaces the right column when the category
+ * changes and remakes only the rows the new record has. So after a shorter
+ * category (e.g. Ratings) the data of s_9th still points to the destroyed
+ * button. Its memory stays valid through that reference until the data is
+ * replaced. GTK 1.2 GtkObject is {klass, flags, ref_count, object_data};
+ * GTK_DESTROYED is flags bit 0 (seen on the player: 0x00110f09, ref_count 1). */
+#ifndef UB_OBJECT_DESTROYED
+#define UB_OBJECT_DESTROYED(w) ((((const volatile uint32_t *)(w))[1]&1u)!=0)
+#endif
+static Widget live_data(Widget window,const char *name){
+ Widget w=(Widget)gtk_object_get_data(window,name);
+ return w&&!UB_OBJECT_DESTROYED(w)?w:0;
+}
+/* Late-install recovery and category changes: the window may have no live
+ * button for our row. Use the native row factory (it replaces a stale data
+ * entry), and publish a new row only after success. */
 static const char *make_tile_button(const int *view,unsigned int at){
  Widget window=(Widget)(uintptr_t)view[V_WINDOW],fixed;const char *name;
  if(!window)return "no window";
  if(!ub_make_right_button||!ub_right_names_all||!ub_right_names||at>=R_MAX)return "no binding";
  name=ub_right_names_all[at];if(!name)return "no name";
  ub_right_names[at]=name;if(ub_right_values)ub_right_values[at]=0;
- if(gtk_object_get_data(window,name))return "found";
- fixed=(Widget)gtk_object_get_data(window,"Std_first_fixed_second");if(!fixed)return "no fixed";
+ if(live_data(window,name))return "found";
+ fixed=live_data(window,"Std_first_fixed_second");if(!fixed)return "no fixed";
  ub_make_right_button(window,fixed,(int)at);
- return gtk_object_get_data(window,name)?"made":"not made";
+ return live_data(window,name)?"made":"not made";
 }
 /* Our label over the stock row text. The renderer labels the row by text ID
  * (CTK_button_set_text_mlang keeps the ID in the button) and a language change
@@ -183,7 +200,7 @@ void ub_hook_render(int *view,void *a,void *b,void *c){
    if(at<0&&n<R_MAX){
     Widget button=0;
     how=make_tile_button(view,n);
-    if(view[V_WINDOW]&&ub_right_names_all&&ub_right_names_all[n])button=gtk_object_get_data((Widget)(uintptr_t)view[V_WINDOW],ub_right_names_all[n]);
+    if(view[V_WINDOW]&&ub_right_names_all&&ub_right_names_all[n])button=live_data((Widget)(uintptr_t)view[V_WINDOW],ub_right_names_all[n]);
     if(button){
      rec[R_IDS+n]=TILE_ID;rec[R_FLAGS+n]=1;rec[R_TEXTS+n]=TILE_TEXT;rec[R_COUNT]=n+1;
      if(ub_right_count)*ub_right_count=n+1;
@@ -196,7 +213,7 @@ void ub_hook_render(int *view,void *a,void *b,void *c){
     /* A native allocation failure must not leave a focusable invisible row.
      * Our builder always appends last, so removal does not shift stock rows. */
     if(view[V_WINDOW]&&ub_right_names_all&&ub_right_names_all[at]&&
-       !gtk_object_get_data((Widget)(uintptr_t)view[V_WINDOW],ub_right_names_all[at])&&
+       !live_data((Widget)(uintptr_t)view[V_WINDOW],ub_right_names_all[at])&&
        (unsigned int)at+1==rec[R_COUNT]){
      rec[R_IDS+at]=rec[R_FLAGS+at]=rec[R_TEXTS+at]=0;rec[R_COUNT]=(unsigned int)at;
      if(ub_right_count)*ub_right_count=rec[R_COUNT];
@@ -213,10 +230,11 @@ void ub_hook_render(int *view,void *a,void *b,void *c){
  ub_original_render(view,a,b,c);
  if(rec&&at>=0){
   Widget button=(Widget)(uintptr_t)view[V_RIGHT+at];
+  if(button&&UB_OBJECT_DESTROYED(button))button=0;  /* found by name, but no longer in the window */
   /* the renderer found no widget: make it now and give it to the view */
   if(!button&&view[V_WINDOW]&&ub_right_names_all&&ub_right_names_all[at]){
    how=make_tile_button(view,(unsigned int)at);
-   button=(Widget)gtk_object_get_data((Widget)(uintptr_t)view[V_WINDOW],ub_right_names_all[at]);
+   button=live_data((Widget)(uintptr_t)view[V_WINDOW],ub_right_names_all[at]);
    view[V_RIGHT+at]=(int)(uintptr_t)button;
   }
   if(button){label_tile(button);gtk_widget_show(button);}
@@ -296,7 +314,7 @@ int ub_hook_ui_tick(void *app){
  if(!system_column(rec))return keep;
  at=tile_index(rec);
  if(at>=0&&ub_right_names_all&&ub_right_names_all[at])
-  button=gtk_object_get_data((Widget)(uintptr_t)ub_view[V_WINDOW],ub_right_names_all[at]);
+  button=live_data((Widget)(uintptr_t)ub_view[V_WINDOW],ub_right_names_all[at]);
  if(at<0||!button){
   ub_hook_render(ub_view,0,0,0);
   at=tile_index(rec);

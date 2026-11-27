@@ -46,7 +46,7 @@ static void *menu_context(int kind){return kind==0x27?context:0;}
 static struct ub_status listing(unsigned seq,int result,unsigned count){
  struct ub_status s=m.status;s.seq=seq;s.result=result;s.count=count;s.brightness_edit=0;s.brightness_phase=UB_BRIGHTNESS_NONE;
  for(unsigned i=0;i<count;i++){s.items[i].kind=UB_KIND_FILE;snprintf(s.items[i].name,sizeof s.items[i].name,"f%02u.srt",i);snprintf(s.items[i].path,sizeof s.items[i].path,"/mnt/usb/f%02u.srt",i);}
- snprintf(s.message,sizeof s.message,"%s",result==UB_LIMIT?"Directory limited to64 entries; shorten long paths":"Choose a subtitle file");
+ snprintf(s.message,sizeof s.message,"%s",result==UB_LIMIT?"Folder limited to its first 64 entries; use subfolders":"Choose a subtitle file");
  return s;
 }
 static void tick(void){m.ticks=POLL_TICKS-1;assert(timer_tick(0)==1);}
@@ -178,6 +178,18 @@ int main(void){
   ub_hook_key_router();assert(!m.active&&!m.preview);
   *field(context,SHOWN_OFF)=1;ub_hook_key_router();assert(m.active&&m.preview);close_child(0);
   ub_get_ctx=0;memset(&m,0,sizeof m);cases++;}
+ /* 14b. Previewing the subtitle tile leaves the Helper page's actions alone:
+  * no wait is cancelled, no notice cleared, no CPU query sent. */
+ {struct descriptor *d;struct helper_state saved;
+  memset(&m,0,sizeof m);memset(context,0,sizeof context);
+  *field(context,ROOT_WINDOW_OFF)=1;*field(context,SHOWN_OFF)=1;*field(context,PAGE_OFF)=0;
+  *field(context,SELECT_OFF)=0;m.base=0;m.count=1;m.kinds[0]=PAGE_SUBS;
+  m.ctx=context;m.owner=root_window(context);ub_get_ctx=menu_context;
+  d=(struct descriptor *)((char *)context+ROW_OFF);d->id=CUSTOM_ID;d->child=0;
+  hs.cpu_wait=1;hs.cpu_seq=hs.cpu_counter=41;hs.region_wait=1;ha_copy(hs.notice,"Saving region...",sizeof hs.notice);saved=hs;
+  ub_hook_key_router();assert(m.active&&m.preview&&m.kind==PAGE_SUBS);
+  assert(hs.cpu_wait&&hs.cpu_seq==41&&hs.cpu_counter==41&&hs.region_wait&&!strcmp(hs.notice,saved.notice));
+  close_child(0);memset(&hs,0,sizeof hs);ub_get_ctx=0;memset(&m,0,sizeof m);cases++;}
  /* A status without start time cannot be checked and is used as before. */
  st=m.status;st.brightness_birth_lo=st.brightness_birth_hi=0;assert(!status_publisher_gone(&st));
  st.brightness_pid=(uint32_t)getpid();{uint64_t born=0;assert(!ub_br_birth((unsigned)getpid(),&born));st.brightness_birth_lo=(uint32_t)born+1;st.brightness_birth_hi=(uint32_t)(born>>32);}

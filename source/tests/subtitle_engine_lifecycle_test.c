@@ -304,6 +304,20 @@ int main(void){
   assert(opened_count==2&&!strcmp(opened[0],"/mnt/usb/gone.srt")&&!strcmp(opened[1],UB_DEFAULT_SRT));
   assert(!playdat_byte(3,&b3)&&b3==0&&!playdat_byte(4,&b4)&&b4==0);
   assert(selection_out.kind==UB_SUB_KIND_DEFAULT&&!strcmp(state.message,"Remembered subtitle file could not be opened"));
+  /* The worker's first listing, which starts after this Open, keeps that
+   * explanation, and so does the LIST the tile sends whenever it opens
+   * (CP-2). The end of the subtitle session retires it. */
+  dir_ok=1;gate_lock();worker_first_listing();gate_unlock();
+  assert(state.result==UB_OK&&!strcmp(state.message,"Remembered subtitle file could not be opened")&&hint_failed);
+  {struct ub_request list_request={0};struct ub_status answer;
+   list_request.magic=UB_MAGIC;list_request.version=UB_VERSION;list_request.op=UB_OP_LIST;
+   copy(list_request.path,state.dir,sizeof list_request.path);
+   list_request.seq=last_seq+1;list_request.epoch=state.epoch;
+   assert(ub_test_process(&list_request,&answer)==UB_OK&&!strcmp(answer.message,"Remembered subtitle file could not be opened"));
+   ub_original_session_end=native_session_end;ub_hook_session_end(1);assert(!hint_failed);
+   list_request.seq=last_seq+1;list_request.epoch=state.epoch;
+   assert(ub_test_process(&list_request,&answer)==UB_OK&&!strcmp(answer.message,"Choose a subtitle file"));}
+  dir_ok=0;
   assert(!ub_hook_close());assert(!ub_hook_open(UB_DEFAULT_SRT));
   assert(opened_count==3&&!strcmp(opened[2],UB_DEFAULT_SRT));
   assert(!ub_hook_close());cases++;

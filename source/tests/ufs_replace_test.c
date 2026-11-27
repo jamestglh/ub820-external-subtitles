@@ -153,6 +153,11 @@ int main(void){
  extra_entry="UB820_~1X.CFG";CHECK(tool("load",target,out)==12);
  extra_entry="UB820_~1.LOG";CHECK(tool("load",target,out)==12);
  extra_entry="~1.CFG";CHECK(tool("load",target,out)==12);
+ /* Names that are not 8.3 never stand for ours, even with a tail. */
+ extra_entry="UB820_~1.foo.cfg";CHECK(tool("load",target,out)==12);
+ extra_entry="UB820_~1.cfgx";CHECK(tool("load",target,out)==12);
+ extra_entry="UB820_~1.foo.old";CHECK(tool("load",target,out)==12);
+ extra_entry="ub820_me.cfgx";CHECK(tool("load",target,out)==12);
  extra_entry="UB820_ME.CFG";CHECK(tool("load",target,out)==4);CHECK(tool("write",src,target)==8);
  extra_entry="UB820_ME.TP0";CHECK(tool("load",target,out)==4);CHECK(tool("write",src,target)==8);
  extra_entry="UB820_ME.OLD";CHECK(tool("load",target,out)==4);

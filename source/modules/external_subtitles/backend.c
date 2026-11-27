@@ -77,6 +77,10 @@ static uint32_t initialized, last_seq, preferred_enabled, saved_attrs_valid, sta
  * accepted but that are not yet in effect: snapshots keep them, and the next
  * selection applies them again instead of taking the engine's fields. */
 static uint32_t restore_pending;
+/* gate held. 1 after a failed load whose rollback also failed: the engine and
+ * parser pointer live on, but no file is parsed (native Update cannot draw).
+ * Cleared by any successful parse and when the engine is gone. */
+static uint32_t parse_empty;
 static int32_t saved_attrs[5];
 static unsigned text_level=UB_TEXT_LEVEL_DEFAULT;
 static struct {
@@ -104,6 +108,10 @@ _Static_assert(sizeof current_path>=UB_NATIVE_OPEN_BYTES&&sizeof candidate_path>
  sizeof rollback_path>=UB_NATIVE_OPEN_BYTES&&sizeof hint_autoload>=UB_NATIVE_OPEN_BYTES,"native Open reads 0x400 bytes");
 static int8_t hint_sync,hint_code;
 static uint32_t hint_applied;
+/* The remembered file failed to open in this process. Open runs before the
+ * worker's first listing, whose message would hide why sub.srt is shown. */
+static uint32_t hint_failed;
+#define UB_REMEMBERED_MISSING "Remembered subtitle file could not be opened"
 static uint32_t selection_seq,selection_pending;
 static struct ub_sub_selection selection_out;
 /* All clock snapshots and generation changes are protected by gate. A separate
@@ -286,7 +294,13 @@ static int precision_commit(const struct ub_pc_state *clock,uint32_t generation)
  /* Reapply a paused position after a native style/toggle refresh, but do not
   * redraw cached unchanged samples merely because poll woke a second time. */
  int native_live=precision_native_seen && now>=precision_native_ms && now-precision_native_ms<=1500;
- if((native_live && !precision_render_failed &&
+ /* Native Draw comes once per whole second, so after a pause longer than the
+  * window above it is silent until the next second. Within the second it
+  * last drew, a changed clock is still that playback (resume, paused frame
+  * step), not a menu: draw it. Bounded to that one second, a stopped menu
+  * still cannot be repainted. */
+ int same_second=precision_native_seen && precision_drawn && seconds==precision_native_seconds;
+ if(((native_live || same_second) && !precision_render_failed &&
      (!precision_drawn || precision_last_ticks!=(uint64_t)seconds*45000u+cc*450u)) ||
     (refresh!=precision_refresh_consumed && atomic_read(&precision_refresh_generation)==generation)){
   precision_refresh_consumed=refresh;precision_draw(seconds,cc);
@@ -596,18 +610,33 @@ struct ub_catalogue {
  char dir[UB_PATH_BYTES],message[128];
  struct ub_item items[UB_MAX_ITEMS];
 };
-static void sort_items(struct ub_catalogue *list) {
+/* Display order: folders before files, then names without case. */
+static int item_before(const struct ub_item *a,const struct ub_item *b) {
+ return a->kind>b->kind || (a->kind==b->kind && name_compare(a->name,b->name)<0);
+}
+/* items[0..pinned) stay where they are (the synthetic ".." row): names such as
+ * "!Folder" sort before "..", and the limit must never drop the parent. */
+static void sort_items(struct ub_catalogue *list,uint32_t pinned) {
  uint32_t i,j;struct ub_item temp;
- for(i=1;i<list->count;i++)for(j=i;j>0;j--) {
+ for(i=pinned+1;i<list->count;i++)for(j=i;j>pinned;j--) {
   struct ub_item *a=&list->items[j-1],*b=&list->items[j];
-  if(a->kind>b->kind || (a->kind==b->kind && name_compare(a->name,b->name)<=0))break;
+  if(!item_before(b,a))break;
   temp=*a;*a=*b;*b=temp;
  }
 }
+/* A full, sorted list keeps the entries that come first in display order,
+ * whatever the directory's own order: an entry sorting before the last one
+ * takes its place. Pinned rows are never displaced. */
+static void keep_first_items(struct ub_catalogue *list,uint32_t pinned,const struct ub_item *item) {
+ uint32_t j=UB_MAX_ITEMS-1;
+ if(j<pinned||!item_before(item,&list->items[j]))return;
+ while(j>pinned && item_before(item,&list->items[j-1])){list->items[j]=list->items[j-1];j--;}
+ list->items[j]=*item;
+}
 /* Does not read controller/native state. UFS may block on slow media. */
 static int scan_catalogue(const char *path,struct ub_catalogue *list) {
- uint32_t handle=0,result=0,n=0,limited=0;int rc=0;
- unsigned char record[0x120];char full[UB_PATH_BYTES],parent[UB_PATH_BYTES];
+ uint32_t handle=0,result=0,n=0,limited=0,too_long=0,sorted=0,pinned=0;int rc=0;
+ unsigned char record[0x120];char full[UB_PATH_BYTES],parent[UB_PATH_BYTES];struct ub_item item;
  zero(list,sizeof(*list));
  if(!valid_path(path)){copy(list->message,"Invalid USB directory",sizeof(list->message));return UB_BAD_PATH;}
  zero(list->items,sizeof(list->items));list->count=0;
@@ -618,7 +647,7 @@ static int scan_catalogue(const char *path,struct ub_catalogue *list) {
   copy(parent,path,sizeof(parent));while(k>8 && parent[k-1]!='/')k--;
   parent[k>8?k-1:8]=0;
   list->items[0].kind=UB_KIND_DIR;copy(list->items[0].name,"..",UB_NAME_BYTES);
-  copy(list->items[0].path,parent,UB_PATH_BYTES);list->count=1;
+  copy(list->items[0].path,parent,UB_PATH_BYTES);list->count=pinned=1;
  }
  for(n=0;n<8192;n++) {
   char *name=(char *)record+11;uint32_t kind;
@@ -628,18 +657,23 @@ static int scan_catalogue(const char *path,struct ub_catalogue *list) {
   if(!valid_name(name,sizeof(record)-11))continue;
   kind=record[10]==4?UB_KIND_DIR:(record[10]==8 && srt_name(name)?UB_KIND_FILE:0);
   if(!kind)continue;
-  if(!join(full,path,name)){limited=1;continue;}
-  if(list->count==UB_MAX_ITEMS){limited=1;continue;}
-  list->items[list->count].kind=kind;
-  copy_label(list->items[list->count].name,name,UB_NAME_BYTES);
-  copy(list->items[list->count].path,full,UB_PATH_BYTES);list->count++;
+  if(!join(full,path,name)){too_long=1;continue;}
+  zero(&item,sizeof item);item.kind=kind;
+  copy_label(item.name,name,UB_NAME_BYTES);copy(item.path,full,UB_PATH_BYTES);
+  if(list->count==UB_MAX_ITEMS){
+   limited=1;
+   if(!sorted){sort_items(list,pinned);sorted=1;}
+   keep_first_items(list,pinned,&item);continue;
+  }
+  list->items[list->count++]=item;
  }
  if(UFS_CloseDir(handle)!=0)rc=1;
  if(rc){zero(list->items,sizeof(list->items));list->count=0;copy(list->message,"USB directory read failed",sizeof(list->message));return UB_IO_ERROR;}
  if(n==8192)limited=1;
- sort_items(list);
- copy(list->message,limited?"Directory limited to64 entries; shorten long paths":"Choose a subtitle file",sizeof(list->message));
- return limited?UB_LIMIT:UB_OK;
+ sort_items(list,pinned);
+ copy(list->message,limited?"Folder limited to its first 64 entries; use subfolders":
+      too_long?"Some entries skipped: path too long":"Choose a subtitle file",sizeof(list->message));
+ return limited||too_long?UB_LIMIT:UB_OK;
 }
 /* Called with gate held; retain the old catalogue while the scan runs.
  * A Close/Open during UFS invalidates this result without publishing a list
@@ -656,7 +690,9 @@ static int catalogue(const char *path) {
   return finish(UB_STALE,"Playback changed; refresh the menu");
  state.count=list.count;copy(state.dir,list.dir,sizeof(state.dir));
  for(uint32_t i=0;i<UB_MAX_ITEMS;i++)state.items[i]=list.items[i];
- return finish(rc,list.message);
+ /* The tile lists on every opening: a plain successful listing must not hide
+  * why sub.srt is shown. Errors and limits keep their own, newer message. */
+ return finish(rc,hint_failed&&rc==UB_OK?UB_REMEMBERED_MISSING:list.message);
 }
 static int listed_file(const char *path) {
  uint32_t i;for(i=0;i<state.count;i++)if(state.items[i].kind==UB_KIND_FILE && equal(path,state.items[i].path))return 1;
@@ -722,7 +758,7 @@ static int replace_file(const char *path,int require_listed) {
    for(i=0;i<5;i++)saved_attrs[i]=stock[i];
    saved_attrs_valid=1;
   }
-  preferred_enabled=display;restore_pending=1;
+  preferred_enabled=display;restore_pending=1;parse_empty=0;
   *api.loaded=1;copy(current_path,candidate_path,sizeof(current_path));
   if(require_listed)explicit_selection=1;
   engine_unlock();
@@ -749,8 +785,15 @@ static int replace_file(const char *path,int require_listed) {
   rc=api.start(candidate_path);
   if(rc) {
    rollback_rc=rollback_path[0]?api.start(rollback_path):-1;
-   if(rollback_rc==0){api.dirty(1);api.seek(1);api.update(display,*api.clock);}
-   else {api.update(0,0);}
+   if(rollback_rc==0){parse_empty=0;api.dirty(1);api.seek(1);api.update(display,*api.clock);}
+   else {
+    /* No file is parsed now; native Update(0) also clears the engine's
+     * display flag. Keep the viewer's display choice (and the saved style)
+     * pending, so the next successful SELECT/RELOAD restores it instead of
+     * reading back that forced Off. current_path stays: RELOAD retries it. */
+    preferred_enabled=display;restore_pending=1;parse_empty=1;
+    api.update(0,0);
+   }
    engine_unlock();
    return finish(UB_PARSE_ERROR,rollback_rc==0?"Load failed; previous subtitle restored":"Load failed; choose another subtitle");
   }
@@ -761,6 +804,7 @@ static int replace_file(const char *path,int require_listed) {
   * reports an error. Keep the visible selection truthful in that case. */
  copy(current_path,candidate_path,sizeof(current_path));
  if(require_listed)explicit_selection=1;
+ parse_empty=0;
  *api.loaded=1; /* a reported success is always an engine native Draw/Close accept */
  api.dirty(1);api.seek(1);time=*api.clock;
  rc=api.update(display,time);
@@ -774,6 +818,7 @@ static int replace_file(const char *path,int require_listed) {
  if(require_listed){
   /* The native OPTIONS toggle (0x8eb5) reads only play_dat byte5. */
   saved_on=!playdat_set_byte5(1);
+  hint_failed=0; /* the viewer replaced the fallback */
   selection_publish(UB_SUB_KIND_CHOSEN);
   return finish(UB_OK,saved_on?"Subtitle selected":"Subtitle selected; settings busy");
  }
@@ -803,30 +848,31 @@ static void playdat_end(int lock_fd,int data_fd) {
 }
 /* One byte of play_dat under its lock, briefly retrying a held lock (worker
  * or hook context, never a native caller). 0 written, -2 busy, -1 failed. */
-static int playdat_set_byte5(unsigned char value) {
- for(unsigned attempt=0;attempt<3;attempt++){
-  unsigned char record[8];int lf,fd,rc=playdat_begin(&lf,&fd,record);
-  if(!rc){rc=pwrite(fd,&value,1,5)==1?0:-1;playdat_end(lf,fd);return rc;}
-  if(rc!=-2)return -1;
-  if(attempt<2)usleep(10000);
+/* The stock srt thread reads play_dat under the same lock about once a
+ * second, for well under a millisecond: a held lock is retried a few times,
+ * 10 ms apart. 0 locked, -2 still held, -1 unreadable. */
+static int playdat_begin_retry(int *lock_fd,int *data_fd,unsigned char record[8],unsigned attempts) {
+ int rc=-2;
+ for(unsigned attempt=0;attempt<attempts;attempt++){
+  if((rc=playdat_begin(lock_fd,data_fd,record))!=-2)return rc;
+  if(attempt+1<attempts)usleep(10000);
  }
- return -2;
+ return rc;
+}
+static int playdat_set_byte5(unsigned char value) {
+ unsigned char record[8];int lf,fd,rc=playdat_begin_retry(&lf,&fd,record,3);
+ if(rc)return rc==-2?-2:-1;
+ rc=pwrite(fd,&value,1,5)==1?0:-1;playdat_end(lf,fd);return rc;
 }
 /* play_dat b3 (sync) and b4 (charcode) around a disc-memory Open, written
  * only when they differ. Native Open path, but the stock sub.srt thread runs
  * in the background: at most 5 short retries of a held lock. 0, -2, -1. */
 static int playdat_set_sync_code(int8_t sync,int8_t code) {
  unsigned char want[2]={(unsigned char)sync,(unsigned char)code};
- for(unsigned attempt=0;attempt<5;attempt++){
-  unsigned char record[8];int lf,fd,rc=playdat_begin(&lf,&fd,record);
-  if(!rc){
-   rc=record[3]==want[0]&&record[4]==want[1]?0:pwrite(fd,want,2,3)==2?0:-1;
-   playdat_end(lf,fd);return rc;
-  }
-  if(rc!=-2)return -1;
-  if(attempt<4)usleep(10000);
- }
- return -2;
+ unsigned char record[8];int lf,fd,rc=playdat_begin_retry(&lf,&fd,record,5);
+ if(rc)return rc==-2?-2:-1;
+ rc=record[3]==want[0]&&record[4]==want[1]?0:pwrite(fd,want,2,3)==2?0:-1;
+ playdat_end(lf,fd);return rc;
 }
 /* Stock FUN_0001894c after its own Open: {id 0, charcode b4, position -b0,
  * font b2, sync b3}, each byte sign-extended (ldrsb); byte5==1 means On. */
@@ -849,7 +895,13 @@ static int display_set(uint32_t enabled) {
  if(*api.active!=1 || !*api.parser){engine_unlock();return finish(UB_NO_ENGINE,"Select a subtitle first");}
  previous=*api.display!=0;
  engine_unlock();
- if(playdat_begin(&lf,&fd,record)!=0)return finish(UB_IO_ERROR,"Cannot lock/read subtitle settings; display unchanged");
+ /* Nothing is parsed after a failed load and failed rollback: native Update
+  * cannot draw, which is not a playback change. Keep the viewer's choice for
+  * the next successful RELOAD/SELECT (restore_pending applies it). */
+ if(enabled && parse_empty){preferred_enabled=1;return finish(UB_PARSE_ERROR,"No subtitle loaded; Reload or choose a file");}
+ rc=playdat_begin_retry(&lf,&fd,record,3);
+ if(rc==-2)return finish(UB_BUSY,"Subtitle settings are busy; try again");
+ if(rc)return finish(UB_IO_ERROR,"Cannot lock/read subtitle settings; display unchanged");
  rc=api.set_display(enabled?0:1);
  if(rc){playdat_end(lf,fd);return finish(UB_PARSE_ERROR,"Native display request failed");}
  if(enabled) {
@@ -929,14 +981,23 @@ static int request_read(struct ub_request *r) {
  n=read(fd,&extra,1);close(fd);
  return done==sizeof(*r) && n==0;
 }
+/* gate held. The first listing: the helper's start folder, else sub/, else
+ * the stick's root. */
+static void worker_first_listing(void) {
+ int first=hint_start_dir[0]?catalogue(hint_start_dir):UB_IO_ERROR;
+ if(first!=UB_OK&&first!=UB_LIMIT&&catalogue("/mnt/usb/sub")==UB_IO_ERROR)catalogue("/mnt/usb");
+ /* A listing error says more; otherwise the first status explains sub.srt.
+  * hint_failed stays set for later listings until a file is chosen or the
+  * subtitle session ends. */
+ if(hint_failed&&(state.result==UB_OK||state.result==UB_LIMIT))copy(state.message,UB_REMEMBERED_MISSING,sizeof state.message);
+}
 static void *worker(void *unused) {
  struct ub_request request,seen;struct ub_status published;struct ub_sub_selection selected;
  uint32_t tick=0;unsigned long old_signature;int publish,have_request,select_now;(void)unused;
  zero(&seen,sizeof seen);
  gate_lock();initialize();
  if(brightness.seed_pending)(void)text_level_restore(1);
- {int first=hint_start_dir[0]?catalogue(hint_start_dir):UB_IO_ERROR;
-  if(first!=UB_OK&&first!=UB_LIMIT&&catalogue("/mnt/usb/sub")==UB_IO_ERROR)catalogue("/mnt/usb");}
+ worker_first_listing();
  snapshot();published=state;status_dirty=0;gate_unlock();
  if(write_status(&published)){gate_lock();status_dirty=1;gate_unlock();}
  for(;;) {
@@ -1004,13 +1065,14 @@ int ub_hook_open(const char *path) {
    * failed ESL_Open has cleaned up completely). Tried once per process. */
   zero(hint_autoload,sizeof(hint_autoload));remembered=0;
   (void)playdat_set_sync_code(0,0);
-  copy(state.message,"Remembered subtitle file could not be opened",sizeof state.message);
+  copy(state.message,UB_REMEMBERED_MISSING,sizeof state.message);hint_failed=1;
   chosen=path;rc=ub_original_open(chosen);
  }
  /* A failed Open keeps session=1 with no engine, deliberately: the menu can
   * still open a chosen file during this playback. ub_hook_session_end, not
   * Close (loaded stays 0), ends that window. */
  if(!rc){
+  parse_empty=0;
   if(restore_pending)restore_pending=saved_attrs_valid=0;
   /* Open has released its native mutex and created a fresh GC. Apply the
    * existing choice before returning to the first Draw; no file/timer/seek. */
@@ -1032,13 +1094,17 @@ int ub_hook_draw(uint32_t time) {
   precision_invalidate();
  precision_native_seen=1;precision_native_seconds=time;
  if(ub_payload_now_ms(&precision_native_ms))precision_native_seen=0;
- if(precision_fresh(time))rc=precision_draw(precision_seconds,precision_cc);
+ int fresh=precision_fresh(time);
+ if(fresh)rc=precision_draw(precision_seconds,precision_cc);
  else if(precision_drawn && precision_last_ticks>=(uint64_t)time*45000u &&
          precision_last_ticks<((uint64_t)time+2)*45000u){
   uint32_t sec,cc;precision_split((uint32_t)precision_last_ticks,&sec,&cc);
   rc=precision_draw(sec,cc); /* Hold observed time; never extrapolate or rewind on fallback. */
  }else rc=ub_original_draw?ub_original_draw(time):3;
- int wake=*api.active==1 && *api.parser && *api.display;
+ /* A worker that already holds a fresh sample for this second is running on
+  * its own 20 ms cadence; waking it would restart its in-flight request.
+  * Only a stale or missing sample (pause, start, seek) needs the wake. */
+ int wake=!fresh && *api.active==1 && *api.parser && *api.display;
  gate_unlock();if(wake)ub_precision_wake_signal(&precision_wake);bootstrap();return rc;
 }
 int ub_hook_close(void) {
@@ -1057,7 +1123,7 @@ int ub_hook_close(void) {
   * Clear the outer draw gate only when both authoritative engine indicators
   * confirm shutdown; retain it if Close leaves a live engine/parser. */
  engine_lock();
- if(*api.active==0 && *api.parser==0){*api.loaded=0;if(restore_pending)restore_pending=saved_attrs_valid=0;}
+ if(*api.active==0 && *api.parser==0){*api.loaded=0;parse_empty=0;if(restore_pending)restore_pending=saved_attrs_valid=0;}
  else if(cancelled){struct ub_text_level_outcome outcome={0};if(text_color_apply_locked(old_color,1,1,&outcome))brightness.fault=1;}
  engine_unlock();
  gate_unlock();__sync_sub_and_fetch(&closing,1);return rc;
@@ -1076,8 +1142,9 @@ int ub_hook_session_end(int notify) {
  int rc=ub_original_session_end?ub_original_session_end(notify):0;
  gate_lock();
  engine_lock();
- if(*api.active==0 && *api.parser==0&&restore_pending)restore_pending=saved_attrs_valid=0;
+ if(*api.active==0 && *api.parser==0){parse_empty=0;if(restore_pending)restore_pending=saved_attrs_valid=0;}
  engine_unlock();
+ hint_failed=0;
  if(atomic_read(&session)){
   atomic_write(&session,0);__sync_add_and_fetch(&lifecycle,1);
   precision_invalidate();precision_native_seen=0;
@@ -1093,8 +1160,8 @@ void ub_test_bind(const struct ub_api *a) {api=*a;}
 void ub_test_reset(void) {
  zero(&state,sizeof(state));zero(current_path,sizeof(current_path));
  zero(candidate_path,sizeof(candidate_path));zero(rollback_path,sizeof(rollback_path));
- zero(hint_start_dir,sizeof(hint_start_dir));zero(hint_autoload,sizeof(hint_autoload));hint_sync=hint_code=0;hint_applied=0;selection_seq=selection_pending=0;zero(&selection_out,sizeof selection_out);
- gate=started=closing=lifecycle=session=session_ended=initialized=last_seq=preferred_enabled=saved_attrs_valid=status_dirty=explicit_selection=restore_pending=0;
+ zero(hint_start_dir,sizeof(hint_start_dir));zero(hint_autoload,sizeof(hint_autoload));hint_sync=hint_code=0;hint_applied=hint_failed=0;selection_seq=selection_pending=0;zero(&selection_out,sizeof selection_out);
+ gate=started=closing=lifecycle=session=session_ended=initialized=last_seq=preferred_enabled=saved_attrs_valid=status_dirty=explicit_selection=restore_pending=parse_empty=0;
  text_level=UB_TEXT_LEVEL_DEFAULT;
  zero(&brightness,sizeof brightness);
  precision_started=precision_call_active=precision_valid=precision_drawn=precision_native_seen=0;

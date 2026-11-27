@@ -139,6 +139,12 @@ static int tail_alias(const char *entry,const char *name,const char *end){
  for(p=j<2?j:2;p<t&&hex_digit(entry[p]);p++){}
  return p==t&&t-(j<2?j:2)<=4;
 }
+/* FAT short names: 1-8 characters, at most one dot, 0-3 after it. */
+static int short_83(const char *entry){
+ unsigned stem=0,ext=0,dots=0;
+ for(;*entry;entry++){if(*entry=='.'){if(++dots>1)return 0;continue;}if(dots)ext++;else stem++;}
+ return stem>=1&&stem<=8&&ext<=3;
+}
 /* entry may be the exact name or an 8.3 alias of a current or parked file. */
 enum file_names { TARGET=1, PREVIOUS=2, PARKED=4 };
 static int matching_names(const char *entry,const char *name){
@@ -151,7 +157,8 @@ static int matching_names(const char *entry,const char *name){
   for(j=0;j<k&&entry[j]&&upper(entry[j])==upper(name[j]);j++){}
   if(j==k&&entry[k]=='.'&&is_tp(entry+k+1))return PARKED;
  }
- if(upper(entry[0])!=upper(name[0]))return 0;
+ /* Only a real short name can be an alias; any other name is its own file. */
+ if(!short_83(entry)||upper(entry[0])!=upper(name[0]))return 0;
  e=extension(entry);
  const char *stem_end=dot?dot:name+length(name);
  int base=tail_alias(entry,name,stem_end)||short_stem(entry,name,stem_end);

@@ -141,6 +141,7 @@ def run_suite():
   ('action_ipc_test',['tests/action_ipc_test.c','core/sys.c'],{}),
   ('keys_delivery_test',['tests/keys_delivery_test.c'],{}),
   ('subtitle_backend_test',['tests/subtitle_backend_test.c'],{}),
+  ('subtitle_rollback_test',['tests/subtitle_rollback_test.c'],{}),
   ('subtitle_style_test',['tests/subtitle_style_test.c','core/sys.c'],{}),
   ('core_test',['tests/core_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c'],
    {'UB_CONFIG_DIR':TMP+'/cfg','UB_LOG_FILE':TMP+'/core.log'}),
@@ -177,7 +178,7 @@ def run_suite():
  fw=os.environ.get('UB820_FIRMWARE_DIR')
  dat=Path(fw).parent/'data'/'lang'/'apl_lang.dat' if fw else None
  if dat and dat.exists():
-  rc,out=build('lang_test',['tests/lang_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c'],{'UB_LOG_FILE':TMP+'/lang.log'})
+  rc,out=build('lang_test',['tests/lang_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c','core/storage.c'],{'UB_LOG_FILE':TMP+'/lang.log'})
   if rc:print('lang_test BUILD FAILED\n'+out);ok=False
   else:
    rc,out=sh(f"{TMP}/lang_test '{linux(dat)}' {TMP}/pages.bin")

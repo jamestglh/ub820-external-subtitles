@@ -200,6 +200,7 @@ struct stopped {
  * One batch at a time bounds storage and blocks further injections meanwhile. */
 static struct stopped deferred;
 static void observe_interrupted_call(int tid);
+static int repeat_semop(int tid);
 static int trace_index(struct stopped *s,int tid){for(unsigned i=0;i<s->n;i++)if(s->tids[i]==tid)return (int)i;return -1;}
 /* delivery[i]: the thread is in the signal-delivery-stop that dequeued
  * signal[i]. Only that stop lets PTRACE_DETACH deliver it with its original
@@ -234,6 +235,7 @@ static void detach_all(struct stopped *s){
    if(!syscall(SYS_tgkill,s->pid,s->tids[i],SIGSTOP))break;
   }
  }
+ unsigned repeated=0;
  for(unsigned i=0;i<s->n;i++){
   int tid=s->tids[i];if(!tid)continue;
   if(s->waiting[i]){
@@ -243,6 +245,10 @@ static void detach_all(struct stopped *s){
   }
   if(!s->waiting[i]){
    int sig=s->quarantine||s->group_stop[i]?SIGSTOP:s->signal[i];
+   /* Every path ends here: a partial stop, a deferred stop and the normal
+    * end of a transaction. A semop our INTERRUPT broke repeats on resume;
+    * after a successful stop it was already rewound and this does nothing. */
+   if(!s->quarantine&&!s->signal[i]&&!s->group_stop[i])repeated+=(unsigned)repeat_semop(tid);
    /* A genuine signal already removed from the pending queue must survive
     * quarantine/group-stop too; detach can carry only one signal, and only
     * out of its own delivery-stop. Otherwise it is queued again. */
@@ -255,10 +261,10 @@ static void detach_all(struct stopped *s){
   }else ptrace(PTRACE_INTERRUPT,tid,0,0);
   unsigned j=remaining.n++;remaining.tids[j]=tid;remaining.signal[j]=s->signal[i];remaining.waiting[j]=s->waiting[i];remaining.group_stop[j]=s->group_stop[i];remaining.delivery[j]=s->delivery[i];
  }
+ if(repeated)ub_log("injector",UB_ALWAYS,"PID%d: our stop interrupted semop in %u thread(s) of an incomplete stop; they repeat the call when resumed\n",s->pid,repeated);
  s->n=0;deferred=remaining;
 }
 void ub_injector_poll(void){if(deferred.n){struct stopped pending=deferred;deferred.n=0;detach_all(&pending);}}
-static int repeat_semop(int tid,int mem);
 /* SEIZE never manufactures SIGSTOP. INTERRUPT gives an identifiable event-stop,
  * while a real signal arriving first is retained and reinjected on detach. */
 static int stop_threads(int pid,struct stopped *s){
@@ -292,7 +298,9 @@ static int stop_threads(int pid,struct stopped *s){
    if(s->n==256||ub_now_ms()>=until){ub_dir_close(&dir);errno=ETIMEDOUT;goto fail;}
    if(ptrace(PTRACE_SEIZE,tid,0,0)){if(errno==ESRCH)continue;ub_dir_close(&dir);goto fail;}
    unsigned i=s->n++;s->tids[i]=tid;s->waiting[i]=1;
-   if(ptrace(PTRACE_INTERRUPT,tid,0,0)){ub_dir_close(&dir);goto fail;}
+   /* ESRCH after a successful SEIZE: the thread is exiting. Its exit is
+    * reaped by wait_stop below like any other; the pause goes on. */
+   if(ptrace(PTRACE_INTERRUPT,tid,0,0)&&errno!=ESRCH){ub_dir_close(&dir);goto fail;}
    int rc=wait_stop(s,i,until,0);if(rc<0){ub_dir_close(&dir);goto fail;}if(!rc)added++;
   }
   ub_dir_close(&dir);
@@ -304,7 +312,7 @@ static int stop_threads(int pid,struct stopped *s){
    snprintf(path,sizeof path,"/proc/%d/mem",pid);s->mem=open(path,O_RDWR);if(s->mem<0)goto fail;
    /* Only event-stops of our own INTERRUPT: a group-stop or a foreign signal
     * keeps its EINTR semantics. */
-   for(unsigned i=0;i<s->n;i++)if(s->tids[i]&&!s->waiting[i]&&!s->signal[i]&&!s->group_stop[i])repeated+=(unsigned)repeat_semop(s->tids[i],s->mem);
+   for(unsigned i=0;i<s->n;i++)if(s->tids[i]&&!s->waiting[i]&&!s->signal[i]&&!s->group_stop[i])repeated+=(unsigned)repeat_semop(s->tids[i]);
    if(repeated)ub_log("injector",UB_ALWAYS,"PID%d: our stop interrupted semop in %u thread(s); they repeat the call when resumed\n",pid,repeated);
    return 0;
   }
@@ -401,22 +409,40 @@ static int signal_queued(int tid){
 }
 /* 1 when the stopped thread was rewound. Registers change once, before any
  * remote_syscall saves them, so its restore and the detach keep the rewind. */
-static int repeat_semop(int tid,int mem){
+/* Code bytes of a stopped tracee through PTRACE_PEEKTEXT, so that every
+ * detach path can use it, including transactions that never opened mem. */
+static int peek_code(int tid,uintptr_t at,unsigned char *out,size_t n){
+ const size_t w=sizeof(long);
+ for(size_t done=0;done<n;){
+  uintptr_t base=(at+done)&~(uintptr_t)(w-1);long word;unsigned char b[sizeof(long)];
+  errno=0;word=ptrace(PTRACE_PEEKTEXT,tid,(void *)base,0);
+  if(word==-1&&errno)return -1;
+  memcpy(b,&word,w);
+  for(size_t k=(size_t)(at+done-base);k<w&&done<n;k++)out[done++]=b[k];
+ }
+ return 0;
+}
+static int repeat_semop(int tid){
+ int saved_errno=errno,rc=0;
 #if defined(__arm__)
  struct regs r;unsigned char b[4];int thumb;uint32_t at;
- if(getregs(tid,&r))return 0;
- thumb=(r.r[16]&0x20u)!=0;at=r.r[15]-(thumb?2u:4u);
- if(memio(mem,at,b,thumb?2:4,0)||!repeat_call((int32_t)r.r[7],(int32_t)r.r[0],thumb?!memcmp(b,"\x00\xdf",2):!memcmp(b,"\x00\x00\x00\xef",4))||signal_queued(tid))return 0;
- r.r[0]=r.r[17];r.r[15]=at;return !setregs(tid,&r);
+ if(!getregs(tid,&r)){
+  thumb=(r.r[16]&0x20u)!=0;at=r.r[15]-(thumb?2u:4u);
+  if(!peek_code(tid,at,b,thumb?2:4)&&repeat_call((int32_t)r.r[7],(int32_t)r.r[0],thumb?!memcmp(b,"\x00\xdf",2):!memcmp(b,"\x00\x00\x00\xef",4))&&!signal_queued(tid)){
+   r.r[0]=r.r[17];r.r[15]=at;rc=!setregs(tid,&r);
+  }
+ }
 #elif defined(__x86_64__)
  /* Host tests: the same decision on x86-64 (syscall 0f 05, orig_rax). */
  struct user_regs_struct r;unsigned char b[2];
- if(ptrace(PTRACE_GETREGS,tid,0,&r)||pread(mem,b,2,(off_t)(r.rip-2))!=2)return 0;
- if(!repeat_call((long)r.orig_rax,(long)r.rax,!memcmp(b,"\x0f\x05",2))||signal_queued(tid))return 0;
- r.rax=r.orig_rax;r.rip-=2;return !ptrace(PTRACE_SETREGS,tid,0,&r);
+ if(!ptrace(PTRACE_GETREGS,tid,0,&r)&&!peek_code(tid,(uintptr_t)(r.rip-2),b,2)&&
+    repeat_call((long)r.orig_rax,(long)r.rax,!memcmp(b,"\x0f\x05",2))&&!signal_queued(tid)){
+  r.rax=r.orig_rax;r.rip-=2;rc=!ptrace(PTRACE_SETREGS,tid,0,&r);
+ }
 #else
- (void)tid;(void)mem;return 0;
+ (void)tid;
 #endif
+ errno=saved_errno;return rc;
 }
 /* Diagnostics for ub_probe: the injected thread's state and the trap outcome of
  * the most recent remote_syscall. Not used by normal operation. */
@@ -435,8 +461,17 @@ static int remote_syscall(struct stopped *s,int tid,uint32_t number,const uint32
  if(remote_syscall_test)return remote_syscall_test(s,tid,number,args,result);
 #endif
  struct regs old,r;int index=trace_index(s,tid),status,changed=0,rc=-1,maskok=0;
- unsigned char saved[8],stub[8]={0xab,0xbe,0x00,0xdf,0xac,0xbe,0x00,0xbf};
- uint32_t pc;uint64_t savemask=0,allmask=~0ull;
+ /* udf #1; svc 0; udf #1; nop. 0xde01 is the Linux Thumb breakpoint: the
+  * vendor arm64 4.4 kernel traps it silently (~12 us measured on the player),
+  * while BKPT is "Unhandled debug exception" printed at ALERT on the 115200
+  * serial console (6.7 ms per trap, with every other thread stopped). Start
+  * and end are told apart by PC (pc / pc+4), not by the instruction. */
+ unsigned char saved[8],stub[8]={0x01,0xde,0x00,0xdf,0x01,0xde,0x00,0xbf};
+ /* Everything blocked except SIGTRAP: force_sig_info on a blocked SIGTRAP
+  * resets the process's handler to SIG_DFL (measured for both traps). A
+  * traced thread stops before any handler could run, and this private
+  * SIGTRAP is never delivered. */
+ uint32_t pc;uint64_t savemask=0,allmask=~0ull&~(1ull<<(SIGTRAP-1));
  unsigned long long until=ub_now_ms()+UB_PTRACE_PAUSE_MS;
  if(s->until&&until>s->until)until=s->until;
  if(ub_now_ms()>=until)return -1;

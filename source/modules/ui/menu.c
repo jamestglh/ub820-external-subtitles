@@ -773,7 +773,9 @@ bad:close_child(0);return -1;
 static void open_child(unsigned int kind){
  if(m.active)return;
  m.kind=kind;m.notice[0]=0;if(!brightness.active)m.pending=0;
- ha_load(&hs);
+ /* Only the Helper page shows (and may cancel) helper actions: previewing the
+  * subtitle tile must not drop their waits or query the CPU module. */
+ if(kind==PAGE_HELPER)ha_load(&hs);
  if(kind==PAGE_SUBS)read_status();
  m.media_kind=*field(m.ctx,0x33f8);m.media_number=*field(m.ctx,0x33f4);m.deck_mode=*field(m.ctx,0x33e4);
  if(create_child()!=0)return;

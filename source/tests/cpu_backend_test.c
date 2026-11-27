@@ -306,6 +306,21 @@ static void busy_retry_test(void){
  unlink("./menu.3");unlink("./menu.4");unlink("./menu.5");unlink("./menu.6");
  unlink(UB_CPU_ENABLED);unlink(UB_CPU_STATUS);puts("PASS busy startup is retried from a fresh query, a bounded number of times; a page-open GET does not cancel it");
 }
+/* A request refused while another operation runs did nothing: its private
+ * reply says busy, and neither the effective state nor the message that the
+ * published status and the running operation own is touched. */
+static void busy_reply_test(void){
+ char text[160]={0};FILE *f;size_t n;
+ reset_fixture();effective=1;snprintf(message,sizeof message,"saved");
+ assert(!begin(CPU_ON,1,1,"./reply.1",110));
+ handle_request(CPU_QUERY,2,"./reply.2",112);assert(effective==1&&!strcmp(message,"saved")&&pending.operation==CPU_ON&&forks==1);
+ f=fopen("./reply.2","r");assert(f);n=fread(text,1,sizeof text-1,f);fclose(f);text[n]=0;
+ assert(memmem(text,n,"2 busy ",7)); /* the reply envelope carries this line */
+ handle_request(CPU_ON,3,"./reply.3",112);assert(effective==1&&!strcmp(message,"saved")&&forks==1);
+ completed(1,CPU_OK,0);poll_worker();assert(!pending.active&&effective==1);
+ unlink("./reply.1");unlink("./reply.2");unlink("./reply.3");unlink(UB_CPU_ENABLED);unlink(UB_CPU_STATUS);
+ puts("PASS a busy refusal leaves the effective state and message alone");
+}
 /* Disabled (default): no worker and no /proc/kcore read when nothing is resident. */
 static void disabled_start_test(void){
  reset_fixture();started=0;module_enabled=1;disabled_step(0);assert(!pending.active&&forks==0);
@@ -390,6 +405,6 @@ int main(int argc,char **argv){
  blocking_cleanup_test(0);blocking_cleanup_test(1);
  combined_uncertain_off_test(0);combined_uncertain_off_test(1);corrupt_latch_test();
  parent_tests();
- already_test();echild_test();busy_retry_test();disabled_start_test();armed_test();reset_fixture();
+ already_test();echild_test();busy_retry_test();busy_reply_test();disabled_start_test();armed_test();reset_fixture();
  unlink(OWNER);unlink(RECEIPT);unlink(LATCH);unlink(LOCK);unlink("./native");unlink("./kcore");assert(!chdir("/tmp")&&!rmdir(dir));puts("cpu_backend_test passed (36 scenarios)");return 0;
 }

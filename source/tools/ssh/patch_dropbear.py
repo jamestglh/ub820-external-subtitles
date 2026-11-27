@@ -104,8 +104,10 @@ patch(pw,
       "\t\ttestcrypt = crypt(password, passwdcrypt);",
       "\t\t/* the first bytes of passwdcrypt are the salt */\n"
       "\t\tpasswdcrypt = ub820_pwhash();\n"
-      "\t\tif (passwdcrypt == NULL) passwdcrypt = ses.authstate.pw_passwd;\n"
-      "\t\ttestcrypt = crypt(password, passwdcrypt);")
+      "\t\t/* UB820: no helper hash means password login is not configured.\n"
+      "\t\t * Never fall back to the firmware account's own password field:\n"
+      "\t\t * testcrypt stays NULL and the stock locked-account path rejects. */\n"
+      "\t\tif (passwdcrypt != NULL) testcrypt = crypt(password, passwdcrypt);")
 
 # --- pubkey: fixed private authorization file managed by the helper ---
 pk = "svr-authpubkey.c"

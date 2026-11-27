@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
+#include <dirent.h>
 #include <unistd.h>
 
 static int failures;
@@ -132,6 +133,20 @@ static int threaded_leader(void){
  if(!pid){pthread_t t;prctl(PR_SET_NAME,"fake_clock");if(pthread_create(&t,0,forever,0))_exit(2);pthread_exit(0);}
  return pid;
 }
+/* The real storage layer with a 1 s deadline. Its USB tool outlives that
+ * deadline, then finishes its read into the private output file. */
+#define UB_TOOL_PATH UB_CONFIG_DIR "/ufs-tool"
+#define UB_TOOL_SECONDS 1
+#include "../core/storage.c"
+const unsigned char ub_tool_ufs[]="#!/bin/sh\nsleep 2\necho late > \"$3.ufs\"\nmv \"$3.ufs\" \"$3\"\nexit 0\n";
+const size_t ub_tool_ufs_size=sizeof ub_tool_ufs-1;
+static int private_files(void){
+ char tail[32];int n=0;DIR *d=opendir("/tmp");struct dirent *e;
+ snprintf(tail,sizeof tail,"-%d-",(int)getpid());
+ while(d&&(e=readdir(d))){if(!strncmp(e->d_name,"ub820-ufs-",10)&&strstr(e->d_name,tail))n++;}
+ if(d)closedir(d);
+ return n;
+}
 static void write_file(const char *path,const char *text){FILE *f=fopen(path,"w");fputs(text,f);fclose(f);}
 
 int main(void){
@@ -234,6 +249,12 @@ int main(void){
   memcpy(site,stock_site,4);pid=named_child("fake_hooked");ub_core_tick();
   CHECK(site_prepares==1);CHECK(site_parts[0].target.attempts==1&&!site_parts[0].target.failed);
   stop(pid);ub_core_tick();munmap(site,4096);}
+
+ /* A USB tool kept past its deadline is reaped by the core tick itself (no
+  * log module here): its late private output is removed once it ends. */
+ {int rc=ub_stick_read("sub/x.cfg",UB_CONFIG_DIR "/late.cfg");CHECK(rc==UB_STICK_TIMEOUT);
+  for(int i=0;i<40&&private_files();i++){ub_core_tick();usleep(100000);}
+  CHECK(!private_files());CHECK(access(UB_CONFIG_DIR "/late.cfg",F_OK));}
 
  /* The single-instance lock is close-on-exec and exclusive. */
  {int fd=ub_core_lock(UB_CONFIG_DIR "/test.lock");CHECK(fd>=0);CHECK(fd>=0&&(fcntl(fd,F_GETFD)&FD_CLOEXEC));

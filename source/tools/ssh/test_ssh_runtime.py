@@ -27,6 +27,10 @@ import time
 
 REPO = Path(__file__).resolve().parents[3]
 RUNTIME = Path("/tmp/.ub820_ssh")
+# The firmware account carries a real password hash in the fixture, so a server
+# that fell back to it without the helper's pwhash would be caught.
+FIRMWARE_PASSWORD = "ub820-firmware-account-password"
+PASSWD_TEXT = None
 
 
 def run(args, **kwargs):
@@ -63,7 +67,11 @@ def prepare_fixture(root, binaries, key, password):
     (root / "tmp/.ub820_ssh/home").chmod(0o700)
     # Deliberately retain the firmware's missing home and stock shell entry.
     # The Dropbear patch must select the private runtime without rewriting it.
-    (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\n")
+    global PASSWD_TEXT
+    firmware_hash = run(["openssl", "passwd", "-6", "-salt", "ub820fw", FIRMWARE_PASSWORD],
+                        text=True).stdout.strip()
+    PASSWD_TEXT = f"root:{firmware_hash}:0:0:root:/root:/bin/sh\n"
+    (root / "etc/passwd").write_text(PASSWD_TEXT)
     (root / "etc/group").write_text("root:x:0:\n")
     (root / "etc/shells").write_text("/bin/sh\n")
     stock = root / "bin/sh"
@@ -250,7 +258,7 @@ def main(args):
                 assert lines[:3] == [str(RUNTIME / "home"), str(RUNTIME / "bin/sh"), str(RUNTIME / "home")], lines
                 assert lines[3].split(":")[0] == str(RUNTIME / "bin"), lines
                 assert not (root / "root").exists()
-                assert (root / "etc/passwd").read_text() == "root:x:0:0:root:/root:/bin/sh\n"
+                assert (root / "etc/passwd").read_text() == PASSWD_TEXT
             check("home_cwd_shell_path", environment)
 
             def normal_commands():
@@ -390,6 +398,35 @@ def main(args):
                 finally:
                     wrong.close()
             check("wrong_password_rejected", rejected_password)
+
+            def helper_hash_missing_fails_closed():
+                # The helper hash vanishing after start must not reopen the
+                # firmware account's own password (F7); nor does any password work.
+                pwhash = root / "tmp/.ub820_ssh/pwhash"
+                saved = pwhash.read_bytes()
+                pwhash.unlink()
+                try:
+                    for candidate in (FIRMWARE_PASSWORD, password):
+                        attempt = paramiko.SSHClient()
+                        attempt.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                        accepted = True
+                        try:
+                            attempt.connect("127.0.0.1", port, "root", password=candidate,
+                                            allow_agent=False, look_for_keys=False, timeout=8, auth_timeout=8)
+                        except paramiko.AuthenticationException:
+                            accepted = False
+                        finally:
+                            attempt.close()
+                        assert not accepted, "password accepted without the helper hash: " + candidate
+                finally:
+                    pwhash.write_bytes(saved)
+                    pwhash.chmod(0o600)
+                restored = connect("password")
+                try:
+                    assert execute(restored, "printf restored") == (0, b"restored", b"")
+                finally:
+                    restored.close()
+            check("password_without_helper_hash_rejected", helper_hash_missing_fails_closed)
 
             def sftp_roundtrip():
                 ftp = client.open_sftp()

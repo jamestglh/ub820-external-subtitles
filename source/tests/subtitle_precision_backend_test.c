@@ -96,6 +96,23 @@ int main(void){
  gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();assert(draw_calls==before); /* old-session refresh */
  assert(!ub_hook_update(1,1027));
  gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();assert(draw_calls==before+1);
+ /* After a pause longer than the native window, a changed clock inside the
+  * second native Draw last reported (resume, paused frame step) is drawn at
+  * once; another second still waits for native Draw (menus stay guarded). */
+ assert(!ub_hook_draw(1027));assert(!ub_payload_now_ms(&now));s=sample(now,1027,80);
+ gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();
+ assert(precision_drawn&&precision_native_seconds==1027);
+ precision_native_ms=now-2000;before=draw_calls;
+ s=sample(now,1027,90);gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();assert(draw_calls==before+1);
+ gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();assert(draw_calls==before+1); /* unchanged */
+ s=sample(now,1027,40);gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();assert(draw_calls==before+2); /* step back */
+ s=sample(now,1028,5);gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();assert(draw_calls==before+2);
+ /* Native Draw wakes the clock worker only when its sample is not fresh: a
+  * running 20 ms cadence keeps its in-flight request. */
+ {uint32_t w;assert(!ub_payload_now_ms(&now));s=sample(now,1028,5);precision_native_ms=now;
+  gate_lock();assert(precision_commit(&s,precision_generation));gate_unlock();
+  w=ub_precision_wake_generation(&precision_wake);assert(!ub_hook_draw(1028));assert(ub_precision_wake_generation(&precision_wake)==w);
+  precision_stamp=now-201;assert(!ub_hook_draw(1028));assert(ub_precision_wake_generation(&precision_wake)!=w);}
  /* Exhaust all centisecond and second boundaries in the supported title range. */
  for(uint32_t i=0;i<86400;i++)for(unsigned k=0;k<2;k++){
   uint32_t t=i*45000+(k?44999:0);precision_split(t,&sec,&cc);assert(sec==t/45000 && cc==(t%45000)/450);

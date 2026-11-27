@@ -60,10 +60,11 @@ int main(void){
  assert(ub_hook_key_filter(ctx)==1&&stock_calls==1);assert(read(reader,&key,sizeof key)==sizeof key&&key==0x85);
  mode=1;calls=0;assert(ub_hook_key_filter(ctx)==1&&calls==2);assert(read(reader,&key,sizeof key)==sizeof key);
  mode=2;calls=0;assert(ub_hook_key_filter(ctx)==1&&calls==1);assert(!access(UB_OVERLAY_ABORT,F_OK));assert(stock_calls==1);unlink(UB_OVERLAY_ABORT);
- /* Tray OPEN/CLOSE is never held back by the overlay: the press closes it,
-  * every event goes to the stock filter, and nothing reaches the FIFO. */
- {static const int tray[]={0x01,0x6f,0x80018,0x80019};
-  for(unsigned i=0;i<4;i++)for(int press=1;press>=0;press--){
+ /* Tray OPEN/CLOSE and POWER (remote, front panel, CEC, EasyFRMC) are never
+  * held back by the overlay: the press closes it, every event goes to the
+  * stock filter, and nothing reaches the FIFO. */
+ {static const int tray[]={0x01,0x6f,0x80018,0x80019,0x3d,0x3e,0x3f,0x16b};
+  for(unsigned i=0;i<sizeof tray/sizeof *tray;i++)for(int press=1;press>=0;press--){
    int before=stock_calls;ctx[CTX_KEY]=tray[i];ctx[CTX_EVENT]=press?1:2;mode=0;calls=0;
    assert(ub_hook_key_filter(ctx)==42&&stock_calls==before+1&&!calls);
    assert(press?!access(UB_OVERLAY_ABORT,F_OK):access(UB_OVERLAY_ABORT,F_OK)!=0);unlink(UB_OVERLAY_ABORT);
