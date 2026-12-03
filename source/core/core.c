@@ -180,9 +180,71 @@ static void inherited(void){
  }
  if(used)ub_log("core",UB_ALWAYS,"inherited signal state: %s",out);
 }
+/* The helper is started from inside a player process: the stock file server fmpsrv,
+ * which plays LOADER.MKV. Everything that process had open came
+ * along, among it the /dev/dtvrec/evk descriptor its EV queue 0x90a05a00 is bound to.
+ * Apart from an explicit destroy request (which fmpsrv's normal end makes), the evk
+ * driver releases a bound queue only when the last descriptor of that open file is
+ * closed (evk_close, 1.82/1.85 kernel 0xffffffc00061f8d0). The fmpsrv that started the
+ * helper does not end normally, so while the helper kept the descriptor the queue
+ * outlived fmpsrv: every later fmpsrv stopped with "queue 90a05a00 already exists"
+ * (fmpsrv main:458), and a USB video's player found the queue, sent its FMP requests
+ * into it and waited for a reply without a time limit (libfmp pthread_cond_wait),
+ * freezing the stock UI until a restart. So the start path first leaves the starter's session
+ * and process group (setsid) and closes every descriptor above 2 (ub_close_inherited,
+ * the one mechanism forked children use too); stdin becomes /dev/null. stdout (the
+ * console) stays, stderr is pointed at the RAM log by ub_log_attach. It runs before the
+ * single-instance lock, so a second start lets go of the player's files at once too.
+ * The helper opens none of the inherited files itself (evk, ucd, pie, exmem, fb0, mem).
+ * When the descriptors could not all be closed, the helper does not start (main): a
+ * helper holding them would freeze the next USB video. */
+#ifndef UB_EVK_PATH
+#define UB_EVK_PATH "/dev/dtvrec/evk"
+#endif
+static struct { int done,session,session_errno,close_rc,stdin_rc,incomplete; unsigned closed,evk; } detached;
+/* -> 0, or -1 when the inherited descriptors could not all be closed (the stdin
+ * redirect is only logged); *closed and *evk (optional) count the descriptors above 2
+ * the first scan saw and those on UB_EVK_PATH (a lower bound when the scan or a
+ * readlink failed: then the log says the count is incomplete). */
+int ub_core_detach(unsigned *closed,unsigned *evk);
+int ub_core_detach(unsigned *closed,unsigned *evk){
+ struct ub_dir d;const char *name;int nul;unsigned lost=0;
+ detached.done=1;detached.closed=detached.evk=0;detached.incomplete=1;
+ if(!ub_dir_open(&d,"/proc/self/fd")){
+  while((name=ub_dir_next(&d)))if(name[0]>='0'&&name[0]<='9'){
+   int fd=atoi(name);char path[64],target[64];ssize_t n;
+   if(fd<=2||fd==d.fd)continue;
+   detached.closed++;
+   snprintf(path,sizeof path,"/proc/self/fd/%d",fd);
+   n=readlink(path,target,sizeof target-1);
+   if(n>0){target[n]=0;if(!strcmp(target,UB_EVK_PATH))detached.evk++;}
+   else lost++;
+  }
+  detached.incomplete=d.err!=0||lost;
+  ub_dir_close(&d);
+ }
+ detached.session=(int)setsid();detached.session_errno=detached.session<0?errno:0;
+ detached.close_rc=ub_close_inherited();
+ detached.stdin_rc=-1;
+ nul=open("/dev/null",O_RDONLY);
+ if(nul>=0){detached.stdin_rc=nul==0?0:dup2(nul,0)<0?-1:0;if(nul>0)close(nul);}
+ if(closed)*closed=detached.closed;
+ if(evk)*evk=detached.evk;
+ return detached.close_rc?-1:0;
+}
+static void detach_log(void){
+ char session[96];
+ if(!detached.done)return;
+ if(detached.session>0)snprintf(session,sizeof session,"own session %d",detached.session);
+ else snprintf(session,sizeof session,"no new session (setsid: %s)",strerror(detached.session_errno));
+ ub_log("core",UB_ALWAYS,"left the starting process: %s; %u inherited descriptors %s (%u of them %s)%s%s",
+  session,detached.closed,detached.close_rc?"found, NOT all closed":"closed",detached.evk,UB_EVK_PATH,
+  detached.incomplete?"; the count is incomplete":"",detached.stdin_rc?"; stdin not on /dev/null":"");
+}
 void ub_core_start(void){
  struct ub_module *m;struct ub_part *p;
  ub_log("core",UB_ALWAYS,"UB820 QoL helper starting (RAM only)");
+ detach_log();
  inherited();
  if(ub_child_wait_init()){ub_log("core",UB_ALWAYS,"cannot initialize child exit handling; startup stopped");exit(1);}
  ub_config_load();
@@ -227,7 +289,7 @@ int ub_core_lock(const char *path){
 
 #ifndef UB_HOST_TEST
 int main(int argc,char **argv){
- struct ub_module *m;int lock;
+ struct ub_module *m;int lock,detach;
  if(argc==3&&!strcmp(argv[1],"--hash")){char h[65];if(ub_hash_file(argv[2],h))return 2;puts(h);return 0;}
  if(argc==2&&!strcmp(argv[1],"--selftest")){char h[65];if(ub_hash_file("/proc/self/exe",h))return 2;printf("ARM native supervisor self-test: SHA256=%s\n",h);return 0;}
  if(argc==2&&!strcmp(argv[1],"--modules")){
@@ -252,8 +314,14 @@ int main(int argc,char **argv){
   return ub_poke_command(argc,argv,ub_mem_write,ub_mem_read,stdout,stderr);
  }
  for(struct ub_module *const *mm=ub_modules;(m=*mm);mm++){int rc;if(m->command&&(rc=m->command(argc,argv))>=0)return rc;}
+ detach=ub_core_detach(0,0);                        /* nothing of the starting player process is kept */
  lock=ub_core_lock(UB_LOCK);if(lock<0)return 0;
  ub_log_open();
+ if(detach){                                        /* see ub_core_detach: better no helper than a frozen USB video */
+  detach_log();
+  ub_log("core",UB_ALWAYS,"the starting process's descriptors could not all be closed: the helper does not start");
+  return 1;
+ }
  ub_core_start();
  for(;;){ub_core_tick();ub_sleep_ms(1000);}
 }

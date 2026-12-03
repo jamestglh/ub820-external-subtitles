@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
 
@@ -82,6 +83,7 @@ static struct ub_part site_parts[]={{"engine","fake_hooked",self_sha,&site_paylo
 static struct ub_module sitem={"sites","test",1,0,0,site_parts,1,0,0};
 struct ub_module *const ub_modules[]={&logm,&ext,&plain,&off,&clockm,&sitem,0};
 int ub_core_lock(const char *path);
+int ub_core_detach(unsigned *closed,unsigned *evk);
 
 static int named_child(const char *name){
  pid_t pid=fork();
@@ -264,6 +266,49 @@ int main(void){
  {int saved=dup(0),fd;close(0);fd=ub_core_lock(UB_CONFIG_DIR "/test.lock");
   CHECK(fd>2&&fcntl(0,F_GETFD)>=0&&!(fcntl(0,F_GETFD)&FD_CLOEXEC));if(fd>=0)close(fd);
   close(0);dup2(saved,0);close(saved);}
+
+ /* Started from inside a player process (the stock file server): engage is a grandchild of a process
+  * group leader (fmpsrv) that holds extra descriptors, two of them on the EV device. The start
+  * path's detach leaves that session and group, keeps only 0-2 (stdin on /dev/null, stdout
+  * the same file as before) and counts what it closed. The child reports by exit status. */
+ {pid_t a=fork();int status=-1;
+  if(!a){
+   int pipefd[2],evk,evk2,b_status=-1;pid_t b;
+   setpgid(0,0);
+   if(pipe(pipefd))_exit(90);
+   evk=open(UB_EVK_PATH,O_RDWR|O_CREAT,0600);if(evk<0)_exit(91);
+   evk2=fcntl(evk,F_DUPFD,40);if(evk2<0)_exit(92);
+   b=fork();
+   if(!b){
+    struct stat before,after;unsigned closed=0,evks=0,bad=0;char target[64];ssize_t n;int fds=0;
+    struct ub_dir d;const char *name;unsigned open_before=0;
+    if(fstat(1,&before))_exit(93);
+    if(getsid(0)==getpid()||getpgid(0)!=getppid())_exit(94);   /* really inside the foreign group (its leader: the parent) */
+    if(ub_dir_open(&d,"/proc/self/fd"))_exit(96);
+    while((name=ub_dir_next(&d)))if(name[0]>='0'&&name[0]<='9'&&atoi(name)>2&&atoi(name)!=d.fd)open_before++;
+    if(d.err)_exit(96);
+    ub_dir_close(&d);
+    if(ub_core_detach(&closed,&evks))bad|=1;
+    if(getsid(0)!=getpid()||getpgid(0)!=getpid())bad|=2;
+    if(evks!=2||closed!=open_before||closed<4)bad|=4;
+    if(!ub_dir_open(&d,"/proc/self/fd")){
+     while((name=ub_dir_next(&d)))if(name[0]>='0'&&name[0]<='9'&&atoi(name)!=d.fd){fds++;if(atoi(name)>2)bad|=8;}
+     ub_dir_close(&d);
+    }else bad|=8;
+    if(fds!=3)bad|=8;
+    n=readlink("/proc/self/fd/0",target,sizeof target-1);target[n>0?n:0]=0;
+    if(strcmp(target,"/dev/null"))bad|=16;
+    if(fstat(1,&after)||after.st_ino!=before.st_ino||after.st_dev!=before.st_dev)bad|=32;
+    _exit((int)bad);
+   }
+   close(pipefd[0]);close(pipefd[1]);close(evk);close(evk2);
+   if(b<0||waitpid(b,&b_status,0)!=b||!WIFEXITED(b_status))_exit(95);
+   _exit(WEXITSTATUS(b_status));
+  }
+  CHECK(a>0&&waitpid(a,&status,0)==a&&WIFEXITED(status));
+  if(WIFEXITED(status)&&WEXITSTATUS(status))printf("detach check failed: code %d\n",WEXITSTATUS(status));
+  CHECK(WIFEXITED(status)&&WEXITSTATUS(status)==0);
+  unlink(UB_EVK_PATH);}
 
  printf("%s (%d failures)\n",failures?"core_test FAILED":"core_test passed",failures);
  return failures!=0;

@@ -144,7 +144,7 @@ def run_suite():
   ('subtitle_rollback_test',['tests/subtitle_rollback_test.c'],{}),
   ('subtitle_style_test',['tests/subtitle_style_test.c','core/sys.c'],{}),
   ('core_test',['tests/core_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c'],
-   {'UB_CONFIG_DIR':TMP+'/cfg','UB_LOG_FILE':TMP+'/core.log'}),
+   {'UB_CONFIG_DIR':TMP+'/cfg','UB_LOG_FILE':TMP+'/core.log','UB_EVK_PATH':TMP+'/core-evk'}),
   ('region_test',['tests/region_test.c','modules/native_events/module.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c','core/config.c'],
    {'UB_TEST_DIR':TMP+'/disc','UB_BD_RAM_DIR':TMP+'/disc/region-ram','UB_NATIVE_WAIT_DIR':TMP+'/disc/native-ready','UB_NATIVE_WAIT_LIBRARY':TMP+'/disc/region-ram/libbd_preload.so','UB_LOG_FILE':TMP+'/region.log','UB_CONFIG_DIR':TMP+'/regioncfg'}),
   ('remote_test',['tests/remote_test.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c','core/config.c'],
