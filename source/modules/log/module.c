@@ -204,7 +204,6 @@ static void keep_saved(void){
 static void step(struct ub_part *p,struct ub_target *t){
  char buf[64],message[256];unsigned seq;int rc;const char *destination;
  (void)p;(void)t;
- ub_stick_reap(); /* a USB tool killed at its deadline, once it has ended */
  if(save==SAVE_ALWAYS){
   /* Capture the later module initializers before the first payload install.
    * A failed early write keeps its normal retry deadline. */

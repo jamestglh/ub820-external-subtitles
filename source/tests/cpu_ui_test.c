@@ -82,6 +82,24 @@ int main(void){
  assert(ub_action_receive(UB_CPU_REQUEST,text,sizeof text,reply,sizeof reply)&&!strncmp(text,"set off ",8));ha_action_cancel(&hs,UB_CPU_REQUEST,hs.cpu_seq);cases++;
  assert(!ha_cpu_status("4294967295 unknown state missing",&seq,&choice,&known,&message)&&seq==UINT32_MAX&&!known);
  assert(ha_cpu_status("4294967296 off saved",&seq,&choice,&known,&message));assert(ha_cpu_status("-1 on saved",&seq,&choice,&known,&message));assert(ha_cpu_status("1 unknownish error",&seq,&choice,&known,&message));assert(ha_cpu_status("1 on",&seq,&choice,&known,&message));cases++;
+ /* busy: the backend refused because an earlier operation still runs. That
+  * is no news about the state: nothing turns uncertain, a query falls back
+  * to the published status, and a refused change keeps the known state. */
+ {struct helper_state z={0};
+  assert(!ha_cpu_status("7 busy a previous CPU operation is still running",&seq,&choice,&known,&message)&&seq==7&&known<0);
+  while(ub_action_receive(UB_CPU_REQUEST,text,sizeof text,reply,sizeof reply)){}
+  put(cpu_enabled_path,"");put(cpu_status_path,"0 off current\n");
+  ha_load(&z);assert(z.cpu_query&&z.cpu_wait);
+  assert(ub_action_receive(UB_CPU_REQUEST,text,sizeof text,reply,sizeof reply)&&!strcmp(text,"get 1\n"));
+  cpu_reply(&z,z.cpu_seq,"1 busy a previous CPU operation is still running\n");
+  assert(ha_cpu_poll(&z)&&!z.cpu_wait&&!z.cpu_query&&!z.cpu_uncertain&&!strstr(z.notice,"Checking"));
+  put(cpu_status_path,"9 on ready\n");ha_cpu_poll(&z);assert(z.cpu_known&&z.cpu_choice&&!z.cpu_uncertain);
+  ha_cpu_set(&z,0);assert(z.cpu_wait);
+  assert(ub_action_receive(UB_CPU_REQUEST,text,sizeof text,reply,sizeof reply)&&!strcmp(text,"set off 2\n"));
+  cpu_reply(&z,z.cpu_seq,"2 busy a previous CPU operation is still running\n");
+  assert(ha_cpu_poll(&z)&&!z.cpu_wait&&z.cpu_known&&z.cpu_choice&&!z.cpu_uncertain&&strstr(z.notice,"try again"));
+  put(cpu_status_path,"10 busy forged\n");ha_cpu_poll(&z);assert(!z.cpu_known); /* never valid as published status */unlink(cpu_enabled_path);
+  cases++;}
  ha_action_cancel(&a,UB_CPU_REQUEST,a.cpu_seq);ha_action_cancel(&b,UB_CPU_REQUEST,b.cpu_seq);seconds+=100;while(ub_action_receive(UB_CPU_REQUEST,text,sizeof text,reply,sizeof reply)){}
  unlink(cpu_status_path);assert(!rmdir(folder));printf("cpu_ui_test passed (%u scenarios)\n",cases);return 0;
 }

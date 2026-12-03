@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "log_mode_fixture.h"
+/* Fixture widgets are fake addresses: the payload's GtkObject flag read is
+ * replaced by a table of rows the "native window builder" destroyed. */
+static int fixture_destroyed(const void *w);
+#define UB_OBJECT_DESTROYED(w) fixture_destroyed(w)
 #include "../modules/ui/settings.c"
 
 static int view[64],timer_result=1,timer_calls,render_calls,make_calls,fail_make,disabled;
@@ -17,6 +21,12 @@ static const char *render_names[R_MAX],*values[R_MAX];
 static char last_label[64];
 static int builder_id,stock_ok_calls,tick_replace_record,tick_shutdown;
 static uint32_t replacement[0x50];
+static unsigned int destroyed_rows;  /* bit i: buttons[i] destroyed, still in the window's data */
+static int fixture_destroyed(const void *w){
+ unsigned i;
+ for(i=0;i<R_MAX;i++)if(w&&w==buttons[i])return (destroyed_rows>>i)&1u;
+ return 0;
+}
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
@@ -30,14 +40,14 @@ TYPE(CTK_window_get_type) TYPE(CTK_fixed_get_type) TYPE(CTK_button_get_type)
 TYPE(gtk_container_get_type) TYPE(gtk_fixed_get_type) TYPE(gtk_label_get_type)
 Widget gtk_type_check_object_cast(Widget w,GType type){return w;}
 VOID(gtk_widget_set_name,(Widget w,const char *name))
-void gtk_widget_show(Widget w){assert(w!=(Widget)0x80);}
+void gtk_widget_show(Widget w){assert(w!=(Widget)0x80&&!fixture_destroyed(w));}
 VOID(gtk_widget_hide,(Widget w))
 VOID(gtk_widget_set_usize,(Widget w,int width,int height)) VOID(gtk_widget_set_uposition,(Widget w,int x,int y))
 VOID(gtk_widget_set_state,(Widget w,int state)) VOID(gtk_widget_set_sensitive,(Widget w,int enabled)) VOID(gtk_widget_destroy,(Widget w))
 VOID(gtk_container_add,(Widget w,Widget child)) VOID(gtk_fixed_put,(Widget w,Widget child,int x,int y))
 VOID(gtk_label_set_text,(Widget w,const char *text)) VOID(gtk_label_set_justify,(Widget w,int alignment))
 VOID(CTK_window_set_layer,(Widget w,int layer)) VOID(CTK_fixed_set_shape,(Widget w,int shape)) VOID(CTK_fixed_set_alpha,(Widget w,int alpha))
-void CTK_button_set_text(Widget w,const char *text){snprintf(last_label,sizeof last_label,"%s",text);}
+void CTK_button_set_text(Widget w,const char *text){assert(!fixture_destroyed(w));snprintf(last_label,sizeof last_label,"%s",text);}
 VOID(CTK_button_set_shape,(Widget w,int shape))
 void CTK_button_set_state_disable(Widget w,int state){disabled=state;}
 /* libctk: keeps the ID (+0x7c) and sets gettext(ID), or "" for ID 0. */
@@ -61,7 +71,7 @@ static void build_record(uint32_t *r,uint32_t *p,int id){
 }
 static void make_button(Widget window,Widget fixed,int row){
  assert(window==(Widget)0x80&&fixed==(Widget)0x90);assert(row>=0&&(unsigned)row<R_MAX);
- make_calls++;if(!fail_make)buttons[row]=(Widget)(uintptr_t)(0x1000+row);
+ make_calls++;if(!fail_make){buttons[row]=(Widget)(uintptr_t)(0x1000+row+0x100*make_calls);destroyed_rows&=~(1u<<row);}
 }
 static void render_original(int *v,void *a,void *b,void *c){
  unsigned i;uint32_t *r=(uint32_t *)(uintptr_t)v[V_RECORD];(void)a;(void)b;(void)c;render_calls++;
@@ -85,7 +95,7 @@ static void reset(void){
  ub_original_entry_table=entry_original;ub_make_right_button=make_button;ub_build_column=0;
  view[V_RECORD]=(int)(uintptr_t)rec;view[V_WINDOW]=0x80;view[0]=0x3e9;view[1]=3;view[2]=1;view[3]=1;
  active_keys=system_keys;selected_id=0;timer_result=1;timer_calls=render_calls=make_calls=fail_make=stock_ok_calls=tick_replace_record=tick_shutdown=0;
- disabled=-1;last_label[0]=0;text_id=0;build_record(rec,panel,SYSTEM_CATEGORY);
+ disabled=-1;last_label[0]=0;text_id=0;destroyed_rows=0;build_record(rec,panel,SYSTEM_CATEGORY);
  buttons[0]=(Widget)0x1000;buttons[1]=(Widget)0x1001;
 }
 int main(void){
@@ -144,5 +154,26 @@ int main(void){
  ub_hook_ui_tick(0);assert(!text_id&&!strcmp(last_label,"UB820 Helper"));
  /* Also when the stock text was set again without a render of ours. */
  CTK_button_set_text_mlang(buttons[2],TILE_TEXT);ub_hook_ui_tick(0);assert(!text_id&&!strcmp(last_label,"UB820 Helper"));
+ /* Category change seen on the player (2026-11-27): System -> Ratings -> System.
+  * The window builder destroys the right column and remakes only the rows of
+  * the new record; the window's data still holds the destroyed s_9th button
+  * (with its reference), and the stock System column comes back without our
+  * row. The tile must be made again, not relabelled in its destroyed widget. */
+ reset();ub_hook_build_record(rec,panel,SYSTEM_CATEGORY);buttons[2]=(Widget)0x1002;ub_hook_render(view,0,0,0);
+ assert(rec[R_COUNT]==3&&!strcmp(last_label,"UB820 Helper"));
+ build_record(rec,panel,0x13bc);destroyed_rows|=1u<<2;ub_hook_render(view,0,0,0);    /* Ratings */
+ build_record(rec,panel,SYSTEM_CATEGORY);last_label[0]=0;make_calls=0;             /* System again */
+ ub_hook_render(view,0,0,0);
+ assert(make_calls==1&&rec[R_COUNT]==3&&tile_index(rec)==2&&!fixture_destroyed(buttons[2]));
+ assert(view[V_RIGHT+2]==(int)(uintptr_t)buttons[2]&&!strcmp(last_label,"UB820 Helper"));
+ /* The same repair from the one-second UI tick, without a render of ours. */
+ reset();ub_hook_build_record(rec,panel,SYSTEM_CATEGORY);buttons[2]=(Widget)0x1002;ub_hook_render(view,0,0,0);
+ build_record(rec,panel,SYSTEM_CATEGORY);destroyed_rows|=1u<<2;make_calls=0;last_label[0]=0;
+ assert(ub_hook_ui_tick(0)==1&&make_calls==1&&rec[R_COUNT]==3&&!fixture_destroyed(buttons[2]));
+ assert(!strcmp(last_label,"UB820 Helper"));
+ /* A destroyed button the stock renderer put into the view slot is not used. */
+ reset();ub_hook_build_record(rec,panel,SYSTEM_CATEGORY);buttons[2]=(Widget)0x1002;destroyed_rows|=1u<<2;
+ make_calls=0;ub_hook_render(view,0,0,0);
+ assert(make_calls==1&&view[V_RIGHT+2]==(int)(uintptr_t)buttons[2]&&!fixture_destroyed(buttons[2]));
  puts("settings_tile_test passed");return 0;
 }

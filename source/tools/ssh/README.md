@@ -16,7 +16,9 @@ starts, and configuration/credential reads still need the vendor file service.
 The environment belongs to SSH sessions. No firmware passwd entry, system shell,
 system profile or firmware filesystem is changed. There is no forced command,
 command whitelist or production chroot. The optional diagnostic session guard
-remains off by default.
+remains off by default. Password login checks only the helper's own hash; if
+that file is missing or unreadable, every password is refused. Dropbear never
+falls back to the firmware account's password field.
 
 ## Session environment
 
@@ -95,7 +97,9 @@ range errors. Link it together with `linux44_compat.c` as a static ARM executabl
 
 `python source/tools/ssh/test_ssh_runtime.py` runs real ARM SSH binaries under
 QEMU in a disposable local mount/PID namespace and chroot. It tests key/password
-login, failure paths, HOME/cwd/SHELL/PATH, normal commands, quoting, binary I/O,
+login, failure paths (including refusal of every password, the firmware account's
+own included, once the helper's password hash is missing), HOME/cwd/SHELL/PATH,
+normal commands, quoting, binary I/O,
 PTY, scripts, outgoing SSH, TCP forwarding, SFTP, both SCP protocols, ordinary
 PATH overrides, EOF during host-key confirmation, and awk shell helpers. The
 chroot is a test fixture, not a restriction imposed on player sessions.

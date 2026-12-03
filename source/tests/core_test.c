@@ -8,9 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #include <unistd.h>
 
 static int failures;
@@ -80,6 +83,7 @@ static struct ub_part site_parts[]={{"engine","fake_hooked",self_sha,&site_paylo
 static struct ub_module sitem={"sites","test",1,0,0,site_parts,1,0,0};
 struct ub_module *const ub_modules[]={&logm,&ext,&plain,&off,&clockm,&sitem,0};
 int ub_core_lock(const char *path);
+int ub_core_detach(unsigned *closed,unsigned *evk);
 
 static int named_child(const char *name){
  pid_t pid=fork();
@@ -88,7 +92,10 @@ static int named_child(const char *name){
 }
 static int child(void){return named_child("fake_ui");}
 static int log_has(const char *text){
- static char buf[65536];FILE *f=fopen(UB_LOG_FILE,"r");size_t n=f?fread(buf,1,sizeof buf-1,f):0;if(f)fclose(f);buf[n]=0;return strstr(buf,text)!=0;
+ /* the newest 64 KiB: the debug-level log outgrows one buffer */
+ static char buf[65536];FILE *f=fopen(UB_LOG_FILE,"r");size_t n=0;
+ if(f){if(!fseek(f,0,SEEK_END)&&ftell(f)>(long)sizeof buf-1)fseek(f,-(long)(sizeof buf-1),SEEK_END);else rewind(f);n=fread(buf,1,sizeof buf-1,f);fclose(f);}
+ buf[n]=0;return strstr(buf,text)!=0;
 }
 static void stop(int pid){kill(pid,SIGKILL);waitpid(pid,0,0);}
 /* A ready handshake avoids timing assumptions; EOF requests an ordinary
@@ -110,6 +117,37 @@ static int clock_child(int *finish){
 static void clock_finish(int pid,int finish){
  int status;close(finish);CHECK(waitpid(pid,&status,0)==pid);
  CHECK(WIFEXITED(status)&&WEXITSTATUS(status)==0);
+}
+static int wait_state(int pid,char want){
+ for(int i=0;i<400;i++){
+  char p[64],b[512];snprintf(p,sizeof p,"/proc/%d/stat",pid);FILE *f=fopen(p,"r");
+  size_t n=f?fread(b,1,sizeof b-1,f):0;if(f)fclose(f);b[n]=0;
+  char *q=strrchr(b,')');if(q&&q[1]==' '&&q[2]==want)return 1;
+  usleep(5000);
+ }
+ return 0;
+}
+/* A "fake_clock" whose main thread exits while a second thread keeps the
+ * process running. */
+static void *forever(void *unused){(void)unused;for(;;)pause();return 0;}
+static int threaded_leader(void){
+ pid_t pid=fork();
+ if(!pid){pthread_t t;prctl(PR_SET_NAME,"fake_clock");if(pthread_create(&t,0,forever,0))_exit(2);pthread_exit(0);}
+ return pid;
+}
+/* The real storage layer with a 1 s deadline. Its USB tool outlives that
+ * deadline, then finishes its read into the private output file. */
+#define UB_TOOL_PATH UB_CONFIG_DIR "/ufs-tool"
+#define UB_TOOL_SECONDS 1
+#include "../core/storage.c"
+const unsigned char ub_tool_ufs[]="#!/bin/sh\nsleep 2\necho late > \"$3.ufs\"\nmv \"$3.ufs\" \"$3\"\nexit 0\n";
+const size_t ub_tool_ufs_size=sizeof ub_tool_ufs-1;
+static int private_files(void){
+ char tail[32];int n=0;DIR *d=opendir("/tmp");struct dirent *e;
+ snprintf(tail,sizeof tail,"-%d-",(int)getpid());
+ while(d&&(e=readdir(d))){if(!strncmp(e->d_name,"ub820-ufs-",10)&&strstr(e->d_name,tail))n++;}
+ if(d)closedir(d);
+ return n;
 }
 static void write_file(const char *path,const char *text){FILE *f=fopen(path,"w");fputs(text,f);fclose(f);}
 
@@ -185,6 +223,22 @@ int main(void){
  clock_finish(pid,finish);ub_core_tick();
  CHECK(!clock_parts[0].target.pid&&!clock_parts[0].tripped);
 
+ /* A finished instance its parent has not reaped yet (a zombie) counts as
+  * ended and never shadows the next instance; a leader whose main thread
+  * alone has exited (also shown as Z) still runs. */
+ {int old=clock_child(&finish),next,next_finish;CHECK(old>0);
+  ub_core_tick();CHECK(clock_parts[0].target.pid==old);
+  close(finish);CHECK(wait_state(old,'Z'));
+  ub_core_tick();CHECK(!clock_parts[0].target.pid&&!clock_parts[0].tripped);
+  next=clock_child(&next_finish);CHECK(next>0);
+  ub_core_tick();CHECK(clock_parts[0].target.pid==next); /* the zombie is still listed */
+  {int status;CHECK(waitpid(old,&status,0)==old);}
+  clock_finish(next,next_finish);ub_core_tick();CHECK(!clock_parts[0].target.pid);
+  int leader=threaded_leader();CHECK(leader>0&&wait_state(leader,'Z'));
+  for(int i=0;i<3;i++)ub_core_tick();
+  CHECK(clock_parts[0].target.pid==leader);
+  stop(leader);ub_core_tick();CHECK(!clock_parts[0].target.pid&&!clock_parts[0].tripped);}
+
  /* Already hooked (not stock): one refusal, no prepare, no retries. */
  {unsigned char *site=mmap((void *)(uintptr_t)SITE,4096,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);CHECK(site==(void *)(uintptr_t)SITE);
   memcpy(site,hooked_site,4);pid=named_child("fake_hooked");
@@ -198,6 +252,12 @@ int main(void){
   CHECK(site_prepares==1);CHECK(site_parts[0].target.attempts==1&&!site_parts[0].target.failed);
   stop(pid);ub_core_tick();munmap(site,4096);}
 
+ /* A USB tool kept past its deadline is reaped by the core tick itself (no
+  * log module here): its late private output is removed once it ends. */
+ {int rc=ub_stick_read("sub/x.cfg",UB_CONFIG_DIR "/late.cfg");CHECK(rc==UB_STICK_TIMEOUT);
+  for(int i=0;i<40&&private_files();i++){ub_core_tick();usleep(100000);}
+  CHECK(!private_files());CHECK(access(UB_CONFIG_DIR "/late.cfg",F_OK));}
+
  /* The single-instance lock is close-on-exec and exclusive. */
  {int fd=ub_core_lock(UB_CONFIG_DIR "/test.lock");CHECK(fd>=0);CHECK(fd>=0&&(fcntl(fd,F_GETFD)&FD_CLOEXEC));
   CHECK(ub_core_lock(UB_CONFIG_DIR "/test.lock")==-1);if(fd>=0)close(fd);
@@ -206,6 +266,49 @@ int main(void){
  {int saved=dup(0),fd;close(0);fd=ub_core_lock(UB_CONFIG_DIR "/test.lock");
   CHECK(fd>2&&fcntl(0,F_GETFD)>=0&&!(fcntl(0,F_GETFD)&FD_CLOEXEC));if(fd>=0)close(fd);
   close(0);dup2(saved,0);close(saved);}
+
+ /* Started from inside a player process (the stock file server): engage is a grandchild of a process
+  * group leader (fmpsrv) that holds extra descriptors, two of them on the EV device. The start
+  * path's detach leaves that session and group, keeps only 0-2 (stdin on /dev/null, stdout
+  * the same file as before) and counts what it closed. The child reports by exit status. */
+ {pid_t a=fork();int status=-1;
+  if(!a){
+   int pipefd[2],evk,evk2,b_status=-1;pid_t b;
+   setpgid(0,0);
+   if(pipe(pipefd))_exit(90);
+   evk=open(UB_EVK_PATH,O_RDWR|O_CREAT,0600);if(evk<0)_exit(91);
+   evk2=fcntl(evk,F_DUPFD,40);if(evk2<0)_exit(92);
+   b=fork();
+   if(!b){
+    struct stat before,after;unsigned closed=0,evks=0,bad=0;char target[64];ssize_t n;int fds=0;
+    struct ub_dir d;const char *name;unsigned open_before=0;
+    if(fstat(1,&before))_exit(93);
+    if(getsid(0)==getpid()||getpgid(0)!=getppid())_exit(94);   /* really inside the foreign group (its leader: the parent) */
+    if(ub_dir_open(&d,"/proc/self/fd"))_exit(96);
+    while((name=ub_dir_next(&d)))if(name[0]>='0'&&name[0]<='9'&&atoi(name)>2&&atoi(name)!=d.fd)open_before++;
+    if(d.err)_exit(96);
+    ub_dir_close(&d);
+    if(ub_core_detach(&closed,&evks))bad|=1;
+    if(getsid(0)!=getpid()||getpgid(0)!=getpid())bad|=2;
+    if(evks!=2||closed!=open_before||closed<4)bad|=4;
+    if(!ub_dir_open(&d,"/proc/self/fd")){
+     while((name=ub_dir_next(&d)))if(name[0]>='0'&&name[0]<='9'&&atoi(name)!=d.fd){fds++;if(atoi(name)>2)bad|=8;}
+     ub_dir_close(&d);
+    }else bad|=8;
+    if(fds!=3)bad|=8;
+    n=readlink("/proc/self/fd/0",target,sizeof target-1);target[n>0?n:0]=0;
+    if(strcmp(target,"/dev/null"))bad|=16;
+    if(fstat(1,&after)||after.st_ino!=before.st_ino||after.st_dev!=before.st_dev)bad|=32;
+    _exit((int)bad);
+   }
+   close(pipefd[0]);close(pipefd[1]);close(evk);close(evk2);
+   if(b<0||waitpid(b,&b_status,0)!=b||!WIFEXITED(b_status))_exit(95);
+   _exit(WEXITSTATUS(b_status));
+  }
+  CHECK(a>0&&waitpid(a,&status,0)==a&&WIFEXITED(status));
+  if(WIFEXITED(status)&&WEXITSTATUS(status))printf("detach check failed: code %d\n",WEXITSTATUS(status));
+  CHECK(WIFEXITED(status)&&WEXITSTATUS(status)==0);
+  unlink(UB_EVK_PATH);}
 
  printf("%s (%d failures)\n",failures?"core_test FAILED":"core_test passed",failures);
  return failures!=0;

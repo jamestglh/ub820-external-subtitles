@@ -219,6 +219,52 @@ def build_assets():
  (GEN/'assets.c').write_text(body,newline='\n')
  return reports
 
+def target_exports(firm,program,cache):
+ """Dynamic symbols defined by a firmware program and its DT_NEEDED closure.
+ Libraries are found by DT_SONAME in the extracted copies of the player's
+ search path (/usr/dtvrec/lib, /lib, /usr/lib, /usr/X11R6/lib), since the
+ extracted trees carry no symlinks. Returns (names, missing sonames)."""
+ from elftools.elf.elffile import ELFFile
+ from elftools.elf.dynamic import DynamicSection
+ root=firm.parents[1].parent
+ key=str(firm)
+ if key not in cache:
+  index={}
+  for d in [firm.parent/'lib',root/'rootfs'/'lib',root/'rootfs'/'usr_root'/'lib',root/'rootfs'/'usr_root'/'X11R6'/'lib']:
+   if not d.is_dir():continue
+   for f in sorted(d.iterdir()):
+    if not f.is_file() or '.so' not in f.name:continue
+    try:
+     with open(f,'rb') as h:
+      if h.read(4)!=b'\x7fELF':continue
+     elf=ELFFile(io.BytesIO(f.read_bytes()))
+    except Exception:continue
+    names={f.name}
+    for s in elf.iter_sections():
+     if isinstance(s,DynamicSection):
+      names|={t.soname for t in s.iter_tags() if t.entry.d_tag=='DT_SONAME'}
+    for n in names:index.setdefault(n,elf)
+  cache[key]=index
+ index=cache[key]
+ def needed(elf):
+  for s in elf.iter_sections():
+   if isinstance(s,DynamicSection):
+    for t in s.iter_tags():
+     if t.entry.d_tag=='DT_NEEDED':yield t.needed
+ def defined(elf):
+  sym=elf.get_section_by_name('.dynsym')
+  return {s.name for s in sym.iter_symbols() if s.name and s['st_shndx']!='SHN_UNDEF' and s['st_info']['bind'] in ('STB_GLOBAL','STB_WEAK')} if sym else set()
+ seen=set();missing=set();names=defined(program);todo=list(needed(program))
+ while todo:
+  n=todo.pop()
+  if n in seen:continue
+  seen.add(n)
+  # A link-time name (libz.so) is the unversioned file of a versioned library.
+  if n not in index:n=next((k for k in sorted(index) if k.startswith(n+'.')),n)
+  if n not in index:missing.add(n);continue
+  names|=defined(index[n]);todo.extend(needed(index[n]))
+ return names,missing
+
 def full_build():
  from hook_codegen import hook_prefix
  from elftools.elf.elffile import ELFFile
@@ -267,7 +313,7 @@ def full_build():
   return out
 
  BUILD.mkdir(exist_ok=True);GEN.mkdir(exist_ok=True)
- body='#include "payloads.h"\n';decls=[];programs={};reports=[];claimed={}
+ body='#include "payloads.h"\n';decls=[];programs={};reports=[];claimed={};export_cache={}
  for mid,d,meta in modules():
   for p in meta.get('payloads',[]):
    payload_source_hash=hashlib.sha256((d/p['source']).read_bytes()).hexdigest()
@@ -289,6 +335,12 @@ def full_build():
     data,elf=elf_bytes(firm/program);sha=hashlib.sha256(data).hexdigest()
     assert sha==var['sha256'],f'{program} {var["firmware"]}: firmware hash differs from {d/p["manifest"]}'
     if vi==0 and programs.setdefault(program,sha)!=sha:raise ValueError(program+': two manifests pin different hashes')
+    # Every strong import must exist in the target process's own libraries
+    # (glibc 2.20 and the vendor DSOs): host headers can quietly emit a
+    # symbol (time64, __isoc23_*, a newer _chk) that the player does not have.
+    exports,missing_libs=target_exports(firm,elf,export_cache)
+    absent=sorted(n for n,s in sym.items() if n and s['st_shndx']=='SHN_UNDEF' and s['st_info']['bind']!='STB_WEAK' and n not in exports)
+    if absent:raise ValueError(f'{label} {var["firmware"]}: imports absent from {program} and its libraries: {absent}'+(f' (libraries not found: {sorted(missing_libs)})' if missing_libs else ''))
     hooks=[]
     for raw in var['hooks']:
      source_image=raw.get('source_image')

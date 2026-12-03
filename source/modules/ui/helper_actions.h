@@ -219,6 +219,8 @@ static void ha_cpu_unavailable(struct helper_state *s){
  if(s->cpu_wait&&s->cpu_query){ha_copy(s->notice,"Checking CPU optimization...",sizeof s->notice);return;}
  snprintf(s->notice,sizeof s->notice,"CPU optimization unavailable: %.90s",s->cpu_message[0]?s->cpu_message:"reopen Helper to refresh");
 }
+/* known: 1 on/off, 0 unknown, -1 busy (a private reply only: the backend
+ * refused the request because an earlier operation is still running). */
 static int ha_cpu_status(const char *text,unsigned int *seq,unsigned int *choice,int *known,const char **message){
  const char *p=text;unsigned int value=0;
  if(*p<'0'||*p>'9')return -1;
@@ -227,6 +229,7 @@ static int ha_cpu_status(const char *text,unsigned int *seq,unsigned int *choice
  if(!strncmp(p,"on ",3)){*choice=1;*known=1;p+=3;}
  else if(!strncmp(p,"off ",4)){*choice=0;*known=1;p+=4;}
  else if(!strncmp(p,"unknown ",8)){*choice=0;*known=0;p+=8;}
+ else if(!strncmp(p,"busy ",5)){*choice=0;*known=-1;p+=5;}
  else return -1;
  *seq=value;*message=p;return 0;
 }
@@ -243,6 +246,14 @@ static int ha_cpu_poll(struct helper_state *s){
   if(reply<0){s->cpu_wait=0;s->cpu_query=0;s->cpu_known=0;s->cpu_confirmed=0;s->cpu_uncertain=1;ha_copy(s->cpu_message,"no confirmation; reopen Helper to refresh",sizeof s->cpu_message);ha_cpu_unavailable(s);return 1;}
   if(!reply||ha_cpu_status(text,&seq,&choice,&known,&message)||seq!=s->cpu_seq)return changed;
   query=s->cpu_query;
+  if(known<0){
+   /* Refused, not answered: nothing was learnt, so nothing turns uncertain.
+    * A query falls back to the published status; a change is not sent. */
+   s->cpu_wait=0;s->cpu_query=0;
+   if(query){if(!strcmp(s->notice,"Checking CPU optimization..."))s->notice[0]=0;}
+   else ha_copy(s->notice,"CPU optimization: an earlier CPU operation is still running; try again",sizeof s->notice);
+   return 1;
+  }
   s->cpu_wait=0;s->cpu_query=0;s->cpu_known=known;s->cpu_confirmed=known;s->cpu_uncertain=!known;ha_copy(s->cpu_message,message,sizeof s->cpu_message);
   if(!known){if(!query||!strcmp(s->notice,"Checking CPU optimization..."))ha_cpu_unavailable(s);return 1;}
   s->cpu_choice=choice;
@@ -257,14 +268,14 @@ static int ha_cpu_poll(struct helper_state *s){
  /* Keep this page's private confirmation against unordered/stale global
   * On/Off observations. A global unknown may still invalidate it safely. */
  if(s->cpu_confirmed){
-  if(ha_read_line(UB_CPU_STATUS,text,sizeof text)&&!ha_cpu_status(text,&seq,&choice,&known,&message)&&!known){
+  if(ha_read_line(UB_CPU_STATUS,text,sizeof text)&&!ha_cpu_status(text,&seq,&choice,&known,&message)&&known==0){
    s->cpu_known=0;s->cpu_confirmed=0;s->cpu_uncertain=1;ha_copy(s->cpu_message,message,sizeof s->cpu_message);
    if(!s->notice[0]||!strncmp(s->notice,"CPU optimization",16))ha_cpu_unavailable(s);
    return 1;
   }
   return changed;
  }
- if(!ha_read_line(UB_CPU_STATUS,text,sizeof text)||ha_cpu_status(text,&seq,&choice,&known,&message)){
+ if(!ha_read_line(UB_CPU_STATUS,text,sizeof text)||ha_cpu_status(text,&seq,&choice,&known,&message)||known<0){
   changed|=s->cpu_known;s->cpu_known=0;ha_copy(s->cpu_message,"status unavailable; reopen Helper to refresh",sizeof s->cpu_message);return changed;
  }
  changed|=known!=s->cpu_known||(known&&choice!=s->cpu_choice);

@@ -57,7 +57,18 @@ static void playdat(const unsigned char b[8]){
 }
 /* Native Open that records its paths; a missing file is any path with "gone". */
 static char opened[4][UB_SUB_PATH_BYTES];static unsigned opened_count;
+/* Stock ESL_Open copies a fixed 0x400 bytes from the path (FUN_0001d764).
+ * Paths the controller supplies itself must allow that read; under ASan an
+ * undersized buffer fails here. The caller's own literal is not read: stock
+ * passes its 1024-byte buffer there. */
+static volatile unsigned char native_copy_sink;
+static void stock_path_copy(const char *path){
+ if(path!=hint_autoload&&path!=current_path&&path!=candidate_path&&path!=rollback_path)return;
+ unsigned char c=0;for(unsigned i=0;i<0x400;i++)c^=(unsigned char)path[i];
+ native_copy_sink=c;
+}
 static int recording_open(const char *path){
+ stock_path_copy(path);
  if(opened_count<4)snprintf(opened[opened_count],sizeof opened[0],"%s",path);
  opened_count++;
  if(strstr(path,"gone")){assert(atomic_read(&gate));open_calls++;return 7;}
@@ -293,6 +304,20 @@ int main(void){
   assert(opened_count==2&&!strcmp(opened[0],"/mnt/usb/gone.srt")&&!strcmp(opened[1],UB_DEFAULT_SRT));
   assert(!playdat_byte(3,&b3)&&b3==0&&!playdat_byte(4,&b4)&&b4==0);
   assert(selection_out.kind==UB_SUB_KIND_DEFAULT&&!strcmp(state.message,"Remembered subtitle file could not be opened"));
+  /* The worker's first listing, which starts after this Open, keeps that
+   * explanation, and so does the LIST the tile sends whenever it opens
+   * (CP-2). The end of the subtitle session retires it. */
+  dir_ok=1;gate_lock();worker_first_listing();gate_unlock();
+  assert(state.result==UB_OK&&!strcmp(state.message,"Remembered subtitle file could not be opened")&&hint_failed);
+  {struct ub_request list_request={0};struct ub_status answer;
+   list_request.magic=UB_MAGIC;list_request.version=UB_VERSION;list_request.op=UB_OP_LIST;
+   copy(list_request.path,state.dir,sizeof list_request.path);
+   list_request.seq=last_seq+1;list_request.epoch=state.epoch;
+   assert(ub_test_process(&list_request,&answer)==UB_OK&&!strcmp(answer.message,"Remembered subtitle file could not be opened"));
+   ub_original_session_end=native_session_end;ub_hook_session_end(1);assert(!hint_failed);
+   list_request.seq=last_seq+1;list_request.epoch=state.epoch;
+   assert(ub_test_process(&list_request,&answer)==UB_OK&&!strcmp(answer.message,"Choose a subtitle file"));}
+  dir_ok=0;
   assert(!ub_hook_close());assert(!ub_hook_open(UB_DEFAULT_SRT));
   assert(opened_count==3&&!strcmp(opened[2],UB_DEFAULT_SRT));
   assert(!ub_hook_close());cases++;

@@ -61,8 +61,10 @@ static int native_close(void){
  active_value=parser_value=display_value=mapped_value=0;ti_value=gc_value=0;in_close=0;
  assert(!pthread_mutex_unlock(&mutex));return 0;
 }
-int UFS_OpenDir(const char *path,uint32_t *h){(void)path;(void)h;return -1;}
-int UFS_ReadDir(uint32_t h,void *p,uint32_t *n){(void)h;(void)p;(void)n;return -1;}
+/* dir_ok: the stick lists an empty folder; otherwise it cannot be read. */
+static int dir_ok;
+int UFS_OpenDir(const char *path,uint32_t *h){(void)path;*h=1;return dir_ok?0:-1;}
+int UFS_ReadDir(uint32_t h,void *p,uint32_t *n){(void)h;(void)p;*n=0;return dir_ok?0:-1;}
 int UFS_CloseDir(uint32_t h){(void)h;return 0;}
 static struct ub_request request(unsigned op){
  struct ub_request r;memset(&r,0,sizeof r);r.magic=UB_MAGIC;r.version=UB_VERSION;r.seq=++seq;r.epoch=state.epoch;r.op=op;return r;

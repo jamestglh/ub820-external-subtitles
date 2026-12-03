@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "ub.h"
 #include "poke.h"
+#include "storage.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -24,11 +25,37 @@ static void want(const char *name){
  for(unsigned i=0;i<name_count;i++)if(!strcmp(names[i].name,name))return;
  if(name_count<UB_NAMES)names[name_count++].name=name;
 }
+/* /proc/<pid>/stat after the command name: field 3 state, 20 threads, 22
+ * start time. 0 when unreadable. */
+static int proc_stat(int pid,char *state,unsigned long *threads,unsigned long long *start){
+ char p[64],buf[2048],*q,*save;int fd;ssize_t n;unsigned field=3;
+ snprintf(p,sizeof p,"/proc/%d/stat",pid);fd=open(p,O_RDONLY|O_CLOEXEC);if(fd<0)return 0;
+ n=read(fd,buf,sizeof buf-1);close(fd);if(n<=0)return 0;buf[n]=0;
+ q=strrchr(buf,')');if(!q)return 0;
+ for(q=strtok_r(q+1," ",&save);q;q=strtok_r(0," ",&save),field++){
+  if(field==3&&state)*state=q[0];
+  if(field==20&&threads)*threads=strtoul(q,0,10);
+  if(field==22){if(start)*start=strtoull(q,0,10);return 1;}
+ }
+ return 0;
+}
+/* Ended but not yet reaped by its parent (apl_medm reaps the players on its
+ * own schedule): a zombie keeps its comm, start time and kill(0) success.
+ * A leader whose main thread alone has exited is also shown as Z, but still
+ * counts its live threads; only a lone zombie is a finished process. */
+static int finished(int pid){
+ char state=0;unsigned long threads=0;
+ if(!proc_stat(pid,&state,&threads,0))return 0;
+ return state=='X'||(state=='Z'&&threads<=1);
+}
 static void scan(void){
  char buf[4096] __attribute__((aligned(8))),p[64],comm[64];int n,fd;unsigned i;
  for(i=0;i<name_count;i++)names[i].pid=0;
- fd=open("/proc",O_RDONLY|O_DIRECTORY);if(fd<0)return;
- while((n=(int)syscall(SYS_getdents64,fd,buf,sizeof buf))>0){
+ fd=open("/proc",O_RDONLY|O_DIRECTORY|O_CLOEXEC);if(fd<0)return;
+ for(;;){
+  n=(int)syscall(SYS_getdents64,fd,buf,sizeof buf);
+  if(n<0&&errno==EINTR)continue;
+  if(n<=0)break;
   int off=0;
   while(off<n){
    struct linux_dirent64 *e=(void *)(buf+off);int pid,cfd;ssize_t k;
@@ -37,20 +64,14 @@ static void scan(void){
    snprintf(p,sizeof p,"/proc/%d/comm",pid);cfd=open(p,O_RDONLY);if(cfd<0)continue;
    k=read(cfd,comm,sizeof comm-1);close(cfd);if(k<=0)continue;
    comm[k]=0;comm[strcspn(comm,"\r\n")]=0;
-   for(i=0;i<name_count;i++)if(!names[i].pid&&!strcmp(comm,names[i].name))names[i].pid=pid;
+   /* A finished instance must not shadow its live successor. */
+   for(i=0;i<name_count;i++)if(!names[i].pid&&!strcmp(comm,names[i].name)&&!finished(pid))names[i].pid=pid;
   }
  }
  close(fd);
 }
 static int pid_of(const char *name){for(unsigned i=0;i<name_count;i++)if(!strcmp(names[i].name,name))return names[i].pid;return 0;}
-static unsigned long long birth(int pid){
- char p[64],buf[2048],*q,*save;int fd;ssize_t n;unsigned field=3;
- snprintf(p,sizeof p,"/proc/%d/stat",pid);fd=open(p,O_RDONLY);if(fd<0)return 0;
- n=read(fd,buf,sizeof buf-1);close(fd);if(n<=0)return 0;buf[n]=0;
- q=strrchr(buf,')');if(!q)return 0;
- for(q=strtok_r(q+1," ",&save);q;q=strtok_r(0," ",&save),field++)if(field==22)return strtoull(q,0,10);
- return 0;
-}
+static unsigned long long birth(int pid){unsigned long long start=0;return proc_stat(pid,0,0,&start)?start:0;}
 /* Executable hash per process instance, shared by all parts. */
 static struct { int pid; unsigned long long born; char sha[65]; } hashes[UB_HASHES];
 static const char *exe_hash(int pid,unsigned long long born){
@@ -123,7 +144,7 @@ static void tick(struct ub_part *p){
  if(pid!=t->pid||born!=t->born){
   if(t->pid&&t->born){
    unsigned long long now=birth(t->pid);
-   int missing=kill(t->pid,0)&&errno==ESRCH;
+   int missing=(kill(t->pid,0)&&errno==ESRCH)||finished(t->pid);
    if(!missing&&!(now&&now!=t->born))return; /* the tracked instance still runs; a missed scan is not an end */
    ended(p->process,t->pid,t->born,missing?"no longer running":"its PID belongs to a newer process");
   }
@@ -159,9 +180,71 @@ static void inherited(void){
  }
  if(used)ub_log("core",UB_ALWAYS,"inherited signal state: %s",out);
 }
+/* The helper is started from inside a player process: the stock file server fmpsrv,
+ * which plays LOADER.MKV. Everything that process had open came
+ * along, among it the /dev/dtvrec/evk descriptor its EV queue 0x90a05a00 is bound to.
+ * Apart from an explicit destroy request (which fmpsrv's normal end makes), the evk
+ * driver releases a bound queue only when the last descriptor of that open file is
+ * closed (evk_close, 1.82/1.85 kernel 0xffffffc00061f8d0). The fmpsrv that started the
+ * helper does not end normally, so while the helper kept the descriptor the queue
+ * outlived fmpsrv: every later fmpsrv stopped with "queue 90a05a00 already exists"
+ * (fmpsrv main:458), and a USB video's player found the queue, sent its FMP requests
+ * into it and waited for a reply without a time limit (libfmp pthread_cond_wait),
+ * freezing the stock UI until a restart. So the start path first leaves the starter's session
+ * and process group (setsid) and closes every descriptor above 2 (ub_close_inherited,
+ * the one mechanism forked children use too); stdin becomes /dev/null. stdout (the
+ * console) stays, stderr is pointed at the RAM log by ub_log_attach. It runs before the
+ * single-instance lock, so a second start lets go of the player's files at once too.
+ * The helper opens none of the inherited files itself (evk, ucd, pie, exmem, fb0, mem).
+ * When the descriptors could not all be closed, the helper does not start (main): a
+ * helper holding them would freeze the next USB video. */
+#ifndef UB_EVK_PATH
+#define UB_EVK_PATH "/dev/dtvrec/evk"
+#endif
+static struct { int done,session,session_errno,close_rc,stdin_rc,incomplete; unsigned closed,evk; } detached;
+/* -> 0, or -1 when the inherited descriptors could not all be closed (the stdin
+ * redirect is only logged); *closed and *evk (optional) count the descriptors above 2
+ * the first scan saw and those on UB_EVK_PATH (a lower bound when the scan or a
+ * readlink failed: then the log says the count is incomplete). */
+int ub_core_detach(unsigned *closed,unsigned *evk);
+int ub_core_detach(unsigned *closed,unsigned *evk){
+ struct ub_dir d;const char *name;int nul;unsigned lost=0;
+ detached.done=1;detached.closed=detached.evk=0;detached.incomplete=1;
+ if(!ub_dir_open(&d,"/proc/self/fd")){
+  while((name=ub_dir_next(&d)))if(name[0]>='0'&&name[0]<='9'){
+   int fd=atoi(name);char path[64],target[64];ssize_t n;
+   if(fd<=2||fd==d.fd)continue;
+   detached.closed++;
+   snprintf(path,sizeof path,"/proc/self/fd/%d",fd);
+   n=readlink(path,target,sizeof target-1);
+   if(n>0){target[n]=0;if(!strcmp(target,UB_EVK_PATH))detached.evk++;}
+   else lost++;
+  }
+  detached.incomplete=d.err!=0||lost;
+  ub_dir_close(&d);
+ }
+ detached.session=(int)setsid();detached.session_errno=detached.session<0?errno:0;
+ detached.close_rc=ub_close_inherited();
+ detached.stdin_rc=-1;
+ nul=open("/dev/null",O_RDONLY);
+ if(nul>=0){detached.stdin_rc=nul==0?0:dup2(nul,0)<0?-1:0;if(nul>0)close(nul);}
+ if(closed)*closed=detached.closed;
+ if(evk)*evk=detached.evk;
+ return detached.close_rc?-1:0;
+}
+static void detach_log(void){
+ char session[96];
+ if(!detached.done)return;
+ if(detached.session>0)snprintf(session,sizeof session,"own session %d",detached.session);
+ else snprintf(session,sizeof session,"no new session (setsid: %s)",strerror(detached.session_errno));
+ ub_log("core",UB_ALWAYS,"left the starting process: %s; %u inherited descriptors %s (%u of them %s)%s%s",
+  session,detached.closed,detached.close_rc?"found, NOT all closed":"closed",detached.evk,UB_EVK_PATH,
+  detached.incomplete?"; the count is incomplete":"",detached.stdin_rc?"; stdin not on /dev/null":"");
+}
 void ub_core_start(void){
  struct ub_module *m;struct ub_part *p;
  ub_log("core",UB_ALWAYS,"UB820 QoL helper starting (RAM only)");
+ detach_log();
  inherited();
  if(ub_child_wait_init()){ub_log("core",UB_ALWAYS,"cannot initialize child exit handling; startup stopped");exit(1);}
  ub_config_load();
@@ -178,6 +261,9 @@ void ub_core_start(void){
 void ub_core_tick(void){
  struct ub_module *m;struct ub_part *p;
  ub_injector_poll();
+ /* A USB tool kept past its deadline is reaped here, whatever modules are
+  * enabled: its exit removes the private RAM copies it may still hold. */
+ ub_stick_reap();
  scan();
  for(struct ub_module *const *mm=ub_modules;(m=*mm);mm++)
   if(!m->enabled&&m->disabled_step)m->disabled_step(m);
@@ -203,7 +289,7 @@ int ub_core_lock(const char *path){
 
 #ifndef UB_HOST_TEST
 int main(int argc,char **argv){
- struct ub_module *m;int lock;
+ struct ub_module *m;int lock,detach;
  if(argc==3&&!strcmp(argv[1],"--hash")){char h[65];if(ub_hash_file(argv[2],h))return 2;puts(h);return 0;}
  if(argc==2&&!strcmp(argv[1],"--selftest")){char h[65];if(ub_hash_file("/proc/self/exe",h))return 2;printf("ARM native supervisor self-test: SHA256=%s\n",h);return 0;}
  if(argc==2&&!strcmp(argv[1],"--modules")){
@@ -228,8 +314,14 @@ int main(int argc,char **argv){
   return ub_poke_command(argc,argv,ub_mem_write,ub_mem_read,stdout,stderr);
  }
  for(struct ub_module *const *mm=ub_modules;(m=*mm);mm++){int rc;if(m->command&&(rc=m->command(argc,argv))>=0)return rc;}
+ detach=ub_core_detach(0,0);                        /* nothing of the starting player process is kept */
  lock=ub_core_lock(UB_LOCK);if(lock<0)return 0;
  ub_log_open();
+ if(detach){                                        /* see ub_core_detach: better no helper than a frozen USB video */
+  detach_log();
+  ub_log("core",UB_ALWAYS,"the starting process's descriptors could not all be closed: the helper does not start");
+  return 1;
+ }
  ub_core_start();
  for(;;){ub_core_tick();ub_sleep_ms(1000);}
 }

@@ -23,6 +23,8 @@ def build(name,sources,defines):
  if name in ('subtitle_startup_test','ssh_runtime_test','settings_tile_test','cpu_settings_test','cpu_backend_test','hook_transfer_test','elf_alignment_test'):flags+=' -ffunction-sections -fdata-sections -Wl,--gc-sections'
  if name in ('settings_tile_test','power_settings_test'):flags+=' -no-pie'
  if name=='cpu_settings_test':flags+=' -fno-pie -no-pie'
+ # stock ESL_Open reads 0x400 bytes of every path the controller hands it
+ if name=='subtitle_engine_lifecycle_test':flags+=' -fsanitize=address -fno-omit-frame-pointer'
  inc=f'-I{shlex.quote(linux(ROOT/"core"))} -I{shlex.quote(linux(ROOT/"generated"))}'
  defs=' '.join(f"'-D{k}=\"{v}\"'" for k,v in defines.items())
  srcs=' '.join(shlex.quote(linux(ROOT/s)) for s in sources)
@@ -139,9 +141,10 @@ def run_suite():
   ('action_ipc_test',['tests/action_ipc_test.c','core/sys.c'],{}),
   ('keys_delivery_test',['tests/keys_delivery_test.c'],{}),
   ('subtitle_backend_test',['tests/subtitle_backend_test.c'],{}),
+  ('subtitle_rollback_test',['tests/subtitle_rollback_test.c'],{}),
   ('subtitle_style_test',['tests/subtitle_style_test.c','core/sys.c'],{}),
   ('core_test',['tests/core_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c'],
-   {'UB_CONFIG_DIR':TMP+'/cfg','UB_LOG_FILE':TMP+'/core.log'}),
+   {'UB_CONFIG_DIR':TMP+'/cfg','UB_LOG_FILE':TMP+'/core.log','UB_EVK_PATH':TMP+'/core-evk'}),
   ('region_test',['tests/region_test.c','modules/native_events/module.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c','core/config.c'],
    {'UB_TEST_DIR':TMP+'/disc','UB_BD_RAM_DIR':TMP+'/disc/region-ram','UB_NATIVE_WAIT_DIR':TMP+'/disc/native-ready','UB_NATIVE_WAIT_LIBRARY':TMP+'/disc/region-ram/libbd_preload.so','UB_LOG_FILE':TMP+'/region.log','UB_CONFIG_DIR':TMP+'/regioncfg'}),
   ('remote_test',['tests/remote_test.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c','core/config.c'],
@@ -175,7 +178,7 @@ def run_suite():
  fw=os.environ.get('UB820_FIRMWARE_DIR')
  dat=Path(fw).parent/'data'/'lang'/'apl_lang.dat' if fw else None
  if dat and dat.exists():
-  rc,out=build('lang_test',['tests/lang_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c'],{'UB_LOG_FILE':TMP+'/lang.log'})
+  rc,out=build('lang_test',['tests/lang_test.c','core/core.c','core/config.c','core/log.c','core/sys.c','core/procmem.c','core/injector.c','core/storage.c'],{'UB_LOG_FILE':TMP+'/lang.log'})
   if rc:print('lang_test BUILD FAILED\n'+out);ok=False
   else:
    rc,out=sh(f"{TMP}/lang_test '{linux(dat)}' {TMP}/pages.bin")

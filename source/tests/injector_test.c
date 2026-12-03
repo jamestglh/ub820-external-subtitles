@@ -16,10 +16,17 @@
 #include <sys/sem.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <pthread.h>
 #include <unistd.h>
 static int inject_signal,hold_wait,tracked_pid,fail_write,deny_poketext,seizes;
+/* One thread of a multi-threaded child: never acknowledges its stop (I/O),
+ * or answers INTERRUPT with ESRCH. */
+static int hold_tid,esrch_tid;
 static int emulate_arm,arm_cont,arm_event,arm_timeout,arm_mask_fail;
 static uint32_t arm_regs[18],arm_saved[18];static uint64_t arm_mask;
+/* What the target ran with: the mask installed for the stub and the 8 stub
+ * bytes at its PC when it was first resumed. */
+static uint64_t arm_stub_mask;static unsigned char arm_stub_seen[8];
 /* Files the injector opens and bytes it reads, to show what it never touches. */
 static char opened[16][160];static unsigned open_count;static long file_bytes;
 static int test_open(const char *p,int flags,...){
@@ -35,12 +42,13 @@ static int test_dir_read(struct ub_dir *d,const char **name);
 static long test_ptrace(enum __ptrace_request req,...){
  va_list ap;va_start(ap,req);int tid=va_arg(ap,int);void *addr=va_arg(ap,void *),*data=va_arg(ap,void *);va_end(ap);
  if(req==PTRACE_SEIZE)seizes++;
+ if(req==PTRACE_INTERRUPT&&esrch_tid&&tid==esrch_tid){errno=ESRCH;return -1;}
  if(emulate_arm){
   if(req==PTRACE_GETREGS){memcpy(data,arm_regs,sizeof arm_regs);return 0;}
   if(req==PTRACE_SETREGS){memcpy(arm_regs,data,sizeof arm_regs);return 0;}
   if(req==PTRACE_GETSIGMASK){memcpy(data,&arm_mask,8);return 0;}
-  if(req==PTRACE_SETSIGMASK){if(arm_mask_fail){errno=EIO;return -1;}memcpy(&arm_mask,data,8);return 0;}
-  if(req==PTRACE_CONT){++arm_cont;arm_event=arm_timeout?0:1;if(arm_cont==2){arm_regs[15]+=2;arm_regs[0]=0x12345000;}return 0;}
+  if(req==PTRACE_SETSIGMASK){if(arm_mask_fail){errno=EIO;return -1;}memcpy(&arm_mask,data,8);if(!arm_cont)arm_stub_mask=arm_mask;return 0;}
+  if(req==PTRACE_CONT){if(!arm_cont)memcpy(arm_stub_seen,(void *)(uintptr_t)arm_regs[15],8);++arm_cont;arm_event=arm_timeout?0:1;if(arm_cont==2){arm_regs[15]+=2;arm_regs[0]=0x12345000;}return 0;}
   if(req==PTRACE_INTERRUPT){arm_event=1;arm_regs[15]=(arm_saved[15]&~3u)+4;return 0;}
  }
  if(req==PTRACE_POKETEXT&&deny_poketext){errno=EIO;return -1;}
@@ -51,7 +59,7 @@ static long test_ptrace(enum __ptrace_request req,...){
  if(!r&&req==PTRACE_SEIZE&&inject_signal){syscall(SYS_tgkill,tid,tid,SIGUSR1);usleep(1000);}
  return r;
 }
-static pid_t test_waitpid(pid_t pid,int *status,int flags){if(emulate_arm&&pid==tracked_pid){if(!arm_event)return 0;arm_event=0;*status=(SIGTRAP<<8)|0x7f;return pid;}if(hold_wait&&pid==tracked_pid)return 0;return (pid_t)syscall(SYS_wait4,pid,status,flags,0);}
+static pid_t test_waitpid(pid_t pid,int *status,int flags){if(hold_tid&&pid==hold_tid)return 0;if(emulate_arm&&pid==tracked_pid){if(!arm_event)return 0;arm_event=0;*status=(SIGTRAP<<8)|0x7f;return pid;}if(hold_wait&&pid==tracked_pid)return 0;return (pid_t)syscall(SYS_wait4,pid,status,flags,0);}
 static ssize_t test_pwrite(int fd,const void *bytes,size_t n,off_t at){if(fail_write<0||(fail_write>0&&--fail_write==0)){errno=EIO;return -1;}return (ssize_t)syscall(SYS_pwrite64,fd,bytes,n,at);}
 #define ptrace test_ptrace
 #define waitpid test_waitpid
@@ -113,6 +121,22 @@ static int sem_child(int sem,int handler){
  for(int i=0;i<2000;i++){char p[64],b[64];snprintf(p,sizeof p,"/proc/%d/syscall",pid);int fd=open(p,O_RDONLY),n=fd<0?-1:(int)read(fd,b,sizeof b-1);if(fd>=0)close(fd);if(n>0){b[n]=0;long nr=atol(b);if(nr==SYS_semop||nr==SYS_semtimedop)break;}usleep(500);}
  usleep(2000);return pid;
 }
+/* shared[1]: semop thread ready, [2]: its semop result, [3]/[4]: idle thread
+ * ready and TID. */
+static int child_sem;
+static void *semop_thread(void *unused){
+ struct sembuf b={0,-1,0};(void)unused;shared[5]=(int)syscall(SYS_gettid);shared[1]=1;
+ int r=(int)syscall(SYS_semop,child_sem,&b,1);shared[2]=r?-errno:1;for(;;)pause();return 0;
+}
+static void *idle_thread(void *unused){(void)unused;shared[4]=(int)syscall(SYS_gettid);shared[3]=1;for(;;)pause();return 0;}
+static int two_thread_child(int sem){
+ shared[1]=shared[2]=shared[3]=shared[4]=shared[5]=0;child_sem=sem;int pid=fork();
+ if(!pid){pthread_t a,b;pthread_create(&a,0,semop_thread,0);pthread_create(&b,0,idle_thread,0);for(;;)pause();}
+ while(!shared[1]||!shared[3])usleep(100);
+ /* until the kernel reports the thread inside semop */
+ for(int i=0;i<2000;i++){char p[96],b[64];snprintf(p,sizeof p,"/proc/%d/task/%d/syscall",pid,shared[5]);int fd=open(p,O_RDONLY),n=fd<0?-1:(int)read(fd,b,sizeof b-1);if(fd>=0)close(fd);if(n>0){b[n]=0;if(atol(b)==SYS_semop)break;}usleep(500);}
+ usleep(2000);return pid;
+}
 static void sem_post_one(int sem){struct sembuf b={0,1,0};semop(sem,&b,1);}
 static int wait_shared(int i){for(int k=0;k<2000&&!shared[i];k++)usleep(500);return shared[i];}
 /* Minimal ARM ET_DYN file: one PT_LOAD at offset 0, .dynsym with the given
@@ -140,7 +164,7 @@ int main(void){
   CHECK(ub_while_stopped(unprotected,failed_callback,0)==-1&&seizes==before);
   CHECK(child_state(unprotected)!='T');end_child(unprotected);}}
  int pid=child();struct stopped s;inject_signal=1;
- CHECK(stop_threads(pid,&s)==0);inject_signal=0;CHECK(s.signal[0]==SIGUSR1);CHECK(shared[0]==0);
+ CHECK(stop_threads(pid,&s)==0);inject_signal=0;CHECK(s.signal[0]==SIGUSR1);CHECK(s.delivery[0]);CHECK(shared[0]==0);
  if(s.mem>=0)close(s.mem);
  detach_all(&s);usleep(10000);CHECK(shared[0]==1);CHECK(child_state(pid)!='T');CHECK(!deferred.n);end_child(pid);
  pid=child();kill(pid,SIGSTOP);int status;waitpid(pid,&status,WUNTRACED);CHECK(WIFSTOPPED(status));
@@ -169,15 +193,44 @@ int main(void){
  pid=fork();if(!pid){((void (*)(void))code)();_exit(0);}usleep(10000);
  struct ub_code_patch busy={(uint32_t)(uintptr_t)code,2,spinning,0,nop};CHECK(ub_patch_code(pid,&busy,1)==-1);CHECK(strstr(ub_patch_stage(),"busy TID"));CHECK(!memcmp(code,spinning,2));end_child(pid);munmap(code,4096);
  /* Emulate only the ARM CPU/ptrace register transport, keeping actual child
-  * memory and injector state machine. Cover sync BKPT, masks, and a final BKPT
+  * memory and injector state machine. Cover the sync trap, masks, and a final trap
   * racing the timeout interrupt; the private SIGTRAP must never be reinjected. */
  unsigned char *stubmap=mmap((void *)0x12000000,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_SHARED|MAP_ANONYMOUS,-1,0);CHECK(stubmap!=MAP_FAILED);memset(stubmap,0x66,4096);
  pid=child();CHECK(stop_threads(pid,&s)==0);tracked_pid=pid;memset(arm_regs,0,sizeof arm_regs);arm_regs[15]=(uint32_t)(uintptr_t)stubmap;arm_regs[7]=99;arm_regs[17]=123;memcpy(arm_saved,arm_regs,sizeof arm_regs);arm_mask=0x1234;arm_cont=arm_event=0;emulate_arm=1;
  uint32_t args[6]={1,2,3,4,5,6},result=0;CHECK(remote_syscall(&s,pid,192,args,&result)==0);CHECK(result==0x12345000);CHECK(!memcmp(arm_regs,arm_saved,sizeof arm_regs));CHECK(arm_mask==0x1234);CHECK(stubmap[0]==0x66&&stubmap[7]==0x66);
+ /* Silent Thumb breakpoints (udf #1) around svc 0, and SIGTRAP left unblocked
+  * so the kernel never resets the target's SIGTRAP disposition. */
+ CHECK(!memcmp(arm_stub_seen,"\x01\xde\x00\xdf\x01\xde\x00\xbf",8));
+ CHECK(arm_stub_mask==(~0ull&~(1ull<<(SIGTRAP-1))));
  arm_timeout=1;arm_cont=arm_event=0;s.until=ub_now_ms()+100;CHECK(remote_syscall(&s,pid,192,args,&result)==-1);CHECK(!s.quarantine);CHECK(s.signal[0]==0);CHECK(!memcmp(arm_regs,arm_saved,sizeof arm_regs));CHECK(arm_mask==0x1234);CHECK(stubmap[0]==0x66&&stubmap[7]==0x66);
- arm_timeout=0;arm_mask_fail=1;s.until=ub_now_ms()+500;CHECK(remote_syscall(&s,pid,192,args,&result)==-1);CHECK(stubmap[0]==0x66);CHECK(!s.quarantine);arm_mask_fail=0;emulate_arm=0;
+ arm_timeout=0;arm_mask_fail=1;s.until=ub_now_ms()+500;CHECK(remote_syscall(&s,pid,192,args,&result)==-1);CHECK(stubmap[0]==0x66);CHECK(!s.quarantine);arm_mask_fail=0;
+ /* The 8-byte stub stays inside the PC's page: a PC in the last word of the
+  * mapping (the next page is not mapped here; in apl_bdv it is RW data) runs
+  * the stub one word earlier, and every byte is restored. */
+ CHECK(stub_address(0x12000ffcu)==0x12000ff8u&&stub_address(0x12000ffeu)==0x12000ff8u&&stub_address(0x12000ff8u)==0x12000ff8u&&stub_address(0x12000ffau)==0x12000ff8u);
+ CHECK(stub_address(0x12001000u)==0x12001000u&&stub_address(0x12000002u)==0x12000000u);
+ for(uint32_t at=0;at<8;at+=2){uint32_t pc=(uint32_t)(uintptr_t)stubmap+4088+at;
+  memset(arm_regs,0,sizeof arm_regs);arm_regs[15]=pc;arm_regs[7]=99;arm_regs[17]=123;memcpy(arm_saved,arm_regs,sizeof arm_regs);arm_cont=arm_event=0;result=0;s.until=ub_now_ms()+500;
+  CHECK(remote_syscall(&s,pid,192,args,&result)==0);CHECK(result==0x12345000);CHECK(!memcmp(arm_regs,arm_saved,sizeof arm_regs));CHECK(!s.quarantine);
+  CHECK(stubmap[4088]==0x66&&stubmap[4095]==0x66);}
+ /* A PC outside executable memory is refused before any byte or register changes. */
+ {unsigned char *data=mmap((void *)0x12100000,4096,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);CHECK(data!=MAP_FAILED);memset(data,0x77,4096);
+  int dpid=child();struct stopped d;emulate_arm=0;CHECK(stop_threads(dpid,&d)==0);emulate_arm=1;tracked_pid=dpid;
+  memset(arm_regs,0,sizeof arm_regs);arm_regs[15]=(uint32_t)(uintptr_t)data;memcpy(arm_saved,arm_regs,sizeof arm_regs);arm_cont=0;
+  CHECK(remote_syscall(&d,dpid,192,args,&result)==-1);CHECK(arm_cont==0);CHECK(!memcmp(arm_regs,arm_saved,sizeof arm_regs));CHECK(data[0]==0x77&&data[7]==0x77);CHECK(!d.quarantine);
+  emulate_arm=0;if(d.mem>=0)close(d.mem);detach_all(&d);end_child(dpid);munmap(data,4096);emulate_arm=1;tracked_pid=pid;}
+ /* A thread that holds a dequeued signal is never resumed for a remote call. */
+ memset(arm_regs,0,sizeof arm_regs);arm_regs[15]=(uint32_t)(uintptr_t)stubmap;memcpy(arm_saved,arm_regs,sizeof arm_regs);arm_cont=0;s.signal[0]=SIGUSR1;
+ CHECK(remote_syscall(&s,pid,192,args,&result)==-1);CHECK(arm_cont==0);CHECK(stubmap[0]==0x66);CHECK(!s.quarantine);s.signal[0]=0;emulate_arm=0;
  if(s.mem>=0)close(s.mem);
  detach_all(&s);end_child(pid);munmap(stubmap,4096);
+ /* Real kernel: a dequeued signal recorded while the thread now sits in an
+  * event-stop (our INTERRUPT) is not lost on detach. Linux ignores a detach
+  * signal there, so it must be queued again. */
+ pid=child();CHECK(stop_threads(pid,&s)==0);CHECK(!s.signal[0]&&!s.delivery[0]);
+ s.signal[0]=SIGUSR1;if(s.mem>=0)close(s.mem);detach_all(&s);
+ for(int k=0;k<2000&&!shared[0];k++){usleep(500);}
+ CHECK(shared[0]==1);CHECK(child_state(pid)!='T');end_child(pid);
  vm=mmap((void *)0x11000000,4096*3,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);CHECK(vm!=MAP_FAILED);CHECK((uintptr_t)vm<=UINT32_MAX);
  unsigned char *orig=malloc(4096),*replacement=malloc(4096);memset(orig,0x44,4096);memset(replacement,0x55,4096);
  memcpy(vm,orig,4096);pid=child();remote_syscall_test=vm_syscall;vm_maps=vm_moves=0;vm_fail_move=1;
@@ -221,6 +274,17 @@ int main(void){
  usleep(10000);CHECK(stop_threads(pid,&s)==0);
  {struct user_regs_struct r;CHECK(!ptrace(PTRACE_GETREGS,pid,0,&r));CHECK((long)r.rax==-EINTR&&r.orig_rax==SYS_semtimedop);}
  if(s.mem>=0){close(s.mem);}detach_all(&s);CHECK(wait_shared(2)==-EINTR);end_child(pid);
+ /* An incomplete stop (one thread never stops, or its INTERRUPT fails) is
+  * detached at once; a semop our INTERRUPT already broke in another thread
+  * still repeats instead of returning EINTR. */
+ for(int mode=0;mode<2;mode++){
+  CHECK(!semctl(sem,0,SETVAL,0));pid=two_thread_child(sem);
+  if(mode)esrch_tid=shared[4];else hold_tid=shared[4];
+  CHECK(stop_threads(pid,&s)==-1);hold_tid=esrch_tid=0;
+  for(int k=0;k<100&&deferred.n;k++){ub_injector_poll();usleep(2000);}
+  usleep(30000);CHECK(shared[2]==0);CHECK(child_state(pid)!='T');
+  sem_post_one(sem);CHECK(wait_shared(2)==1);end_child(pid);
+ }
  semctl(sem,0,IPC_RMID);
 
  /* load_file: a device node is never opened; a large non-ELF regular file is

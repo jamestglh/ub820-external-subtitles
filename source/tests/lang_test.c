@@ -10,6 +10,9 @@
 #define UB_LANG_BUILD_ONLY 1
 #include "../modules/external_subtitles/english_text.h"
 struct ub_module *const ub_modules[]={0};
+/* core.c reaps USB tools (core/storage.c); this test never runs one. */
+const unsigned char ub_tool_ufs[]="#!/bin/sh\nexit 3\n";
+const size_t ub_tool_ufs_size=sizeof ub_tool_ufs-1;
 
 int main(int argc,char **argv){
  FILE *f;int rc;
