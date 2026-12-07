@@ -1,0 +1,11 @@
+{
+  "name": "FreeType",
+  "version": "2.13.3",
+  "top": "freetype-2.13.3",
+  "archive": "freetype-2.13.3.tar.xz",
+  "bytes": 2617564,
+  "sha256": "0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289",
+  "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz",
+  "signature": "freetype-2.13.3.tar.xz.sig: good signature from Werner Lemberg <wl@gnu.org>, key E306 7470 7856 409F F194 8010 BE6C 3AAC 63AD 8E3F, signed 2024-08-12 (verified 2026-11-28)",
+  "license": "FreeType License (FTL), docs/FTL.TXT; chosen over GPLv2. Credit: Portions of this software are copyright (C) The FreeType Project (www.freetype.org). All rights reserved."
+}

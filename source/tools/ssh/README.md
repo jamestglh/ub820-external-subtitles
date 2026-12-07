@@ -43,10 +43,40 @@ scripts. This preserves factory scripts that intentionally use sash. Bundled
 utilities' implicit shell helpers use the managed POSIX shell.
 
 All managed directories are private (0700), secrets are 0600, and tools are
-published as complete files by rename. The RAM host key is reused across
-Stop/Start; failed key generation never publishes a partial final key. A full
-power cycle removes the environment and host identity, so the client must
-verify a new host key then. Authentication is not weakened to hide that change.
+published as complete files by rename. Failed key generation never publishes a
+partial final key. A full power cycle removes the environment.
+
+## Host key
+
+With `hostkey=stick` (the default) the ed25519 host key persists on the stick
+as `sub/ssh_hostkey`, written through the storage tool like the helper's other
+files (complete copy first, previous copy kept until the replacement is in
+place). At every start the stick file is read and checked before it is copied
+to `/tmp/.ub820_ssh/hostkey` (0600): exactly 83 bytes in Dropbear's ed25519
+format, and a public half that the private half really derives (a key whose
+halves disagree loads in Dropbear, but every client rejects its signatures).
+RAM files are opened without following links and without blocking on special
+files; the RAM key is always replaced by rename.
+
+- No key on the stick: this power cycle's RAM key, or a new one from
+  dropbearkey, is used and saved.
+- A damaged key: it is first written to `sub/ssh_hostkey.bad`, then replaced.
+  If that copy cannot be made, the stick is not changed.
+- Any other read result (no stick, tool timeout, file over the tool's 1 MB
+  limit): the stick is never written, because its state is unknown.
+
+In every case SSH still starts; the fallback is a RAM-only key until the power
+cycle. One log line gives the key's SHA256 fingerprint (the same form `ssh`
+and `dropbearkey -y` print) and where it came from.
+
+**The file is the private key.** Whoever has the stick, or a copy of the file,
+can impersonate the player's SSH server to clients that trust that key. Use
+`hostkey=ram` to keep the 0.3 behavior instead: the stick is not consulted, the
+RAM key is reused across Stop/Start, and each power cycle makes a new identity
+the client must verify again. Authentication is not weakened to hide that
+change. To rotate a persisted key, delete `sub/ssh_hostkey` and fully restart
+the player (a Stop/Start within the same power cycle saves the current RAM key
+again).
 
 ## Linux 4.4 compatibility
 
@@ -88,8 +118,11 @@ musl cross toolchain directory contains `bin/arm-linux-musleabihf-gcc`.
 
 `source/tests/run_tests.py` includes the SSH module and RAM-preparation unit tests:
 real descriptor cleanup, inherited signal/umask state, atomic publication failure,
-private directories, profiles, nonblocking rejection of FIFOs, and key-generation
-failure/retry/reuse.
+private directories, profiles, nonblocking rejection of FIFOs, key-generation
+failure/retry/reuse, the ed25519 check (RFC 8032 vectors), and the stick host
+key: load, generate and save, damaged files, unreadable or missing stick,
+write failures and `hostkey=ram`. It also generates keys with the real ARM
+dropbearkey under qemu-arm and compares its fingerprint with the helper's.
 
 `test_linux44_compat.c` exercises the tool ABI under the musl cross compiler and
 qemu-arm: stat fields, symlinks, large files, timestamp precision, sleep EINTR and

@@ -1,0 +1,49 @@
+{
+  "format": 2,
+  "id": "ui",
+  "order": 15,
+  "payloads": [
+    {
+      "name": "menu",
+      "sources": [
+        "hosts/dispsrv/hooks.c",
+        "hosts/dispsrv/options_page.c",
+        "hosts/dispsrv/helper_page.c",
+        "features/subtitles/ui/picker.c",
+        "features/subtitles/ui/sub_link.c",
+        "features/subtitles/ui/live_edit.c",
+        "features/subtitles/ui/room.c",
+        "features/subtitles/ui/timing.c",
+        "features/subtitles/ui/encoding.c",
+        "platform/ui/ctk.c",
+        "hosts/dispsrv/overlay_mgr.c",
+        "platform/ui/ui_loop.c",
+        "platform/bus/sys.c",
+        "platform/bus/keys.c",
+        "platform/bus/client.c",
+        "platform/bus/link.c",
+        "platform/bus/blob.c",
+        "platform/ui/ui_bus.c",
+        "platform/ui/helper_model.c",
+        "platform/ui/helper_link.c",
+        "platform/log/line.c"
+      ],
+      "manifest": "hosts/dispsrv/ui_hooks.json"
+    },
+    {
+      "name": "settings",
+      "sources": [
+        "hosts/setting/settings.c",
+        "platform/ui/ui_loop.c",
+        "platform/ui/ui_bus.c",
+        "platform/ui/helper_model.c",
+        "platform/ui/helper_link.c",
+        "platform/bus/client.c",
+        "platform/bus/link.c",
+        "platform/bus/sys.c",
+        "platform/log/line.c"
+      ],
+      "manifest": "hosts/setting/settings_hooks.json"
+    }
+  ]
+}

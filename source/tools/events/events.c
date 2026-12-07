@@ -1,7 +1,10 @@
-/* One EV metadata/control message to the already-existing manager queue.
- * Reads only the fixed40-byte RAM packet. No UFS/FPC/EEP/media operation.
- * Exit0 means queued, NOT applied; the manager payload supplies native ACK. */
-#include "power_protocol.h"
+/* One EV metadata/control message to the already-existing manager queue
+ * (the power wake lane, features/power/power_lane.h). Reads only the fixed
+ * 40-byte RAM packet. No UFS/FPC/EEP/media operation. Exit 0 means queued,
+ * NOT applied: the manager payload reports the outcome to engage on the bus.
+ * The packet's target_pid is any nonzero process id; only the manager it
+ * names applies it. */
+#include "features/power/power_lane.h"
 
 static int same(const char *a,const char *b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
 
@@ -47,7 +50,7 @@ int events_main(int argc,char **argv){
  struct ub_power_packet packet;uint32_t now;
  if(argc!=2||!same(argv[1],UB_POWER_PACKET))return 2;
  if(packet_read(&packet))return 3;
- if(packet.magic!=UB_POWER_MAGIC||packet.version!=UB_POWER_VERSION||!packet.seq||packet.auto_off>1||packet.reserved)return 4;
+ if(!ub_power_packet_valid(&packet))return 4;
  if(packet_now(&now))return 5;
  if(!packet.expires||(int32_t)(now-packet.expires)>=0)return 6;
  return packet_send(&packet)?7:0;

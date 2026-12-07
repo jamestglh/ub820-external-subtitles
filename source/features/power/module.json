@@ -1,0 +1,18 @@
+{
+  "format": 2,
+  "id": "power",
+  "order": 25,
+  "payloads": [
+    {
+      "name": "policy",
+      "sources": [
+        "hosts/mgr/policy.c",
+        "platform/bus/sys.c",
+        "platform/bus/link.c",
+        "platform/bus/report.c",
+        "platform/log/line.c"
+      ],
+      "manifest": "hosts/mgr/policy_hooks.json"
+    }
+  ]
+}

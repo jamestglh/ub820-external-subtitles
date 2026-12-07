@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "id": "remote",
+  "order": 55,
+  "payloads": [
+    {
+      "name": "keys",
+      "sources": [
+        "hosts/mgr/keys.c",
+        "platform/bus/sys.c",
+        "platform/bus/keys.c",
+        "platform/log/line.c"
+      ],
+      "manifest": "hosts/mgr/keys_hooks.json"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "region",
+  "order": 50,
+  "patches": [
+    {
+      "name": "bd_source",
+      "manifest": "features/region/bd_source_patches.json"
+    },
+    {
+      "name": "dvd",
+      "manifest": "features/region/dvd_patches.json"
+    }
+  ]
+}

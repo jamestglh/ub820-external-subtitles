@@ -1,0 +1,148 @@
+{
+  "format": "ub820-ui-hooks-v1",
+  "program": "apl_dispsrv",
+  "firmware": "1.82",
+  "sha256": "3ca762ac044acba426c45be240075f2644fc9f645a0fbbb1aabc4c8656dcec1d",
+  "payload_source": "hooks.c",
+  "initialize_by_loader_only": true,
+  "hooks": [
+    {
+      "target": "0x187d48",
+      "replacement": "ub_hook_root_builder",
+      "original_pointer": "ub_original_root_builder",
+      "prototype": "unsigned int fn(int update)",
+      "note": "PC-relative literal LDR.W sb at +6: trampoline must relocate it, not blindly copy."
+    },
+    {
+      "target": "0x188e4c",
+      "replacement": "ub_hook_refresh",
+      "original_pointer": "ub_original_refresh",
+      "prototype": "void fn(void)"
+    },
+    {
+      "target": "0x194c90",
+      "replacement": "ub_hook_key_router",
+      "original_pointer": "ub_original_key_router",
+      "prototype": "int fn(void)",
+      "note": "Primary router captures the private child before stock fixed-page dispatch."
+    },
+    {
+      "target": "0x17c58",
+      "replacement": "ub_hook_input",
+      "original_pointer": "ub_original_input",
+      "prototype": "void fn(void *data,int source,int condition)",
+      "note": "Main message callback, registered by 0x18494 with gdk_input_add (UI thread). Starts the payload's timer, which reads the overlay's key FIFO, without OPTIONS being opened. Prologue push.w {r4-r8,lr}."
+    },
+    {
+      "target": "0x1877c4",
+      "replacement": "ub_hook_row_state",
+      "original_pointer": "ub_original_row_state",
+      "prototype": "unsigned int fn(unsigned int type,int page,unsigned int a,unsigned int b)",
+      "note": "OPTIONS row state for the builders and refreshes. Only page 0xb (Subtitle Settings) is answered by the payload (subtitle_panel.h); every other page is stock. Prologue push {r3-r7,lr}; mov r4,r0; movs r0,#0x23; mov r6,r1."
+    },
+    {
+      "target": "0x187f18",
+      "replacement": "ub_hook_page_builder",
+      "original_pointer": "ub_original_page_builder",
+      "prototype": "unsigned int fn(int page)",
+      "note": "Page row-descriptor builder (sole caller 0x189b44). Post-hook for page 0xb: label 0x12b3 on type 0x7e and states of slots n..14 cleared. Prologue stmdb {r4-r11,lr}; mov r9,r0; sub sp,#12."
+    },
+    {
+      "target": "0x191b14",
+      "replacement": "ub_hook_sync_text",
+      "original_pointer": "ub_original_sync_text",
+      "prototype": "void fn(char *out,unsigned int *kind)",
+      "note": "Synchronization (0x5d) value provider: callers 0x19278c, 0x192ae8, 0x1930b0 (page row via 0x188218), 0x194d88; each buffer >= 32 B, the payload writes <= 31. Prologue push {r4-r6,lr}; mov r6,r0; movs r0,#0x27; mov r4,r1."
+    },
+    {
+      "target": "0x191bb4",
+      "replacement": "ub_hook_ext_text",
+      "original_pointer": "ub_original_ext_text",
+      "prototype": "void fn(char *out,unsigned int *kind)",
+      "note": "External Subtitle (0x5f) value provider (0xb03 On / 0xb02 Off from ctx+0x3394). Callers 0x19278c, 0x192ae8, 0x194d88, 0x1930b0 (the Synchronization provider's four; buffers >= 32 B). The payload answers from the Helper's External state (subtitle_panel.h). Prologue push {r3-r5,lr}; mov r5,r0; movs r0,#0x27; mov r4,r1."
+    },
+    {
+      "target": "0x191b78",
+      "replacement": "ub_hook_code_text",
+      "original_pointer": "ub_original_code_text",
+      "prototype": "void fn(char *out,unsigned int *kind)",
+      "note": "Character Code (0x5e) value provider (0x12bc UTF-8 / 0x12bd ANSI/GB2312 / 0x309 from ctx+0x3390). Callers 0x19278c (0x192a32), 0x192ae8 (0x192cf4), 0x194d88 (0x192fc6), 0x1930b0 (0x193228), the External provider's four (buffers >= 32 B). The payload answers the file's encoding from the Helper core (encoding.c, links.h); without the core stock's own. Prologue push {r3-r5,lr}; mov r5,r0; movs r0,#0x27; mov r4,r1."
+    }
+  ],
+  "bindings": [
+    {
+      "symbol": "ub_get_ctx",
+      "value": "0x1b1dbd",
+      "kind": "thumb_function_pointer",
+      "prototype": "void *fn(int resource)"
+    },
+    {
+      "symbol": "ub_lookup",
+      "value": "0x1b8005",
+      "kind": "thumb_function_pointer",
+      "prototype": "void *fn(void *window,const char *name)"
+    },
+    {
+      "symbol": "ub_get_key",
+      "value": "0x1b69cd",
+      "kind": "thumb_function_pointer",
+      "prototype": "unsigned int fn(void *event)"
+    },
+    {
+      "symbol": "ub_event",
+      "value": "0x258ec0",
+      "kind": "data_pointer"
+    },
+    {
+      "symbol": "ub_register_window",
+      "value": "0x25085",
+      "kind": "thumb_function_pointer",
+      "prototype": "int fn(void *window)"
+    },
+    {
+      "symbol": "ub_window_registry",
+      "value": "0x243be8",
+      "kind": "data_pointer",
+      "note": "100 32-bit native top-window slots; own child is removed before destroy."
+    },
+    {
+      "symbol": "ub_page_refresh",
+      "value": "0x18886d",
+      "kind": "thumb_function_pointer",
+      "prototype": "void fn(int page,int requery)",
+      "note": "0x18886c: requery=1 re-asks 0x1877c4 for every row of an open page and gives a row going 1/2 -> 3 its sensitivity back (set_sensitive 1, state 0), then rewrites the values. Stock calls it with 1 only for page 2 (0x194504); the payload's timer calls it for page 0xb (subtitle_panel.h sp_sync), on the UI main loop like the stock key handlers. Needs ctx+0x400+4*page != 0."
+    },
+    {
+      "symbol": "ub_page_b_table",
+      "value": "0x2436f0",
+      "kind": "data_pointer",
+      "note": "Subtitle Settings (page 0xb) row-type table read by 0x187f18 case 0xb (.data, 16-byte slot). The payload rewrites it on the UI thread (subtitle_panel.h sp_table, panel_rows.h), serialised with the stock builder."
+    }
+  ],
+  "data_writes": [
+    {
+      "address": "0x243b80",
+      "size": 4,
+      "value": "0x1",
+      "accepted_before": [
+        "0xffffffff",
+        "0x0",
+        "0x1"
+      ],
+      "writer": "supervisor native_options()",
+      "note": "Cached ENABLE_BD_SRT_TEXT read by 0x1baf28. 0x1974c0 then keeps OPTIONS rows 0x3000800/0x3001000/0x3002000/0x3004000 (item types 0x5c-0x5f -> events 0x8eb0/0x8eb1/0x8eb4/0x8eb5) while bdplay reports is_srttext (ctx+0x328c)."
+    },
+    {
+      "address": "0x2436f0",
+      "size": 10,
+      "value": "0b 5f 7e 5d 4f 5a 5b 5c 5e ff",
+      "accepted_before": [
+        "0b 5f 4f 5a 5b 5c 5d 5e ff 00"
+      ],
+      "writer": "the menu payload itself, on apl_dispsrv's UI thread (subtitle_panel.h sp_table via binding ub_page_b_table), serialised with 0x187f18",
+      "note": "Subtitle Settings (page 0xb) row types read by 0x187f18 case 0xb (.data, RW segment 0x23f000-0x2596d0). Adds 0x7e (Subtitle Configurator) and moves Synchronization up. Without the hooks stock hides 0x7e (0x1877c4 default returns 0)."
+    }
+  ],
+  "external_imports": "Resolve libc, CTK/GTK and g_timeout_add/gtk_signal_connect exports through target module dynamic symbols. No loader-side call to GTK or payload init is permitted.",
+  "lifecycle": "The overlay (Netflix key, remote module) is the same page outside OPTIONS, opened and driven by key presses read from /tmp/ub820_keys.fifo; it ignores the OPTIONS owner and closes with Return or the Netflix key. Owner destroy signal closes child on UI thread; media-kind/media-number/deck-mode or page changes close it; Return restores root focus; OPTIONS closes child and delegates stock exit. One process-lifetime GLib timer runs on the same UI main loop."
+}

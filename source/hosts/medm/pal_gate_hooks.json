@@ -1,0 +1,29 @@
+{
+  "format": "ub820-ui-hooks-v1",
+  "program": "apl_medm",
+  "firmware": "1.82",
+  "sha256": "c092d29f3a16df117ae36d9ac915dd2dad87d1ea1fb9ca29bfcc7bb48d9971a4",
+  "payload_source": "pal_gate.c",
+  "initialize_by_loader_only": true,
+  "hooks": [
+    {
+      "target": "0x40de0",
+      "replacement": "ub_hook_pal_refused",
+      "original_pointer": "ub_original_pal_refused",
+      "prototype": "int fn(void)",
+      "note": "0x40de0: movw r3,#0x7cbc; movt r3,#0xc; ldr r0,[r3,#4]; eor r0,r0,#0x400; sbfx r0,r0,#10,#1; bx lr. -1 when the model mask 0xc7cc0 lacks 0x400 (ENABLE_PAL=N, 0x4067c), else 0. The only reader of that bit and the only callee at ActChk_Play 0x37c14+0x5ee (0x38202, refusal code 7). Same bytes and address in 1.82 and 1.85."
+    }
+  ],
+  "bindings": [],
+  "variants": [
+    {
+      "firmware": "1.85",
+      "sha256": "c276565c1f7b57705bab32e0c9feaf16c008e660aa284e93022b818b896a99ca",
+      "hooks": {
+        "ub_hook_pal_refused": "0x40de0"
+      },
+      "bindings": {}
+    }
+  ],
+  "lifecycle": "Long-lived media manager; installed in the one stop that installs the launcher (one transaction per daemon). Stateless: every call reads the RAM launch record."
+}

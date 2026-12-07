@@ -1,0 +1,23 @@
+{
+  "format": 2,
+  "id": "dvd_pal",
+  "order": 51,
+  "payloads": [
+    {
+      "name": "gate",
+      "sources": [
+        "hosts/medm/pal_gate.c",
+        "platform/log/line.c"
+      ],
+      "manifest": "hosts/medm/pal_gate_hooks.json"
+    },
+    {
+      "name": "navi",
+      "sources": [
+        "hosts/dvdv/pal_moc.c",
+        "platform/log/line.c"
+      ],
+      "manifest": "hosts/dvdv/pal_moc_hooks.json"
+    }
+  ]
+}

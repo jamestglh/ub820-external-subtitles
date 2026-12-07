@@ -1,0 +1,50 @@
+{
+  "format": "ub820-patches-v1",
+  "program": "apl_meda_dvdv",
+  "firmware": "1.82",
+  "sha256": "8ab24aac32c99775c2452d87cd5864b25f66e092cdebef3411100735df75835e",
+  "module": "/usr/dtvrec/lib/libnavi_api.so",
+  "module_sha256": "a7692f0fa0e7e3dfb3cd90c69a7e9120204ab2c9b55ae3eea9b22e6425b6fbc3",
+  "delivery": "premain",
+  "note": "libnavi_api.so (prelinked at 0x2a340000, DT_NEEDED of apl_meda_dvdv). On the first sector read 0x2a38a6d4 asks the drive whether the disc's region matches (SDL_GetMediaInfo) and branches with bmi to DVD_ERR_REGION; dvd_nv_start sets SPRM20 from 0x2a3748f4, which asks the drive for its region. The region module picks gate free for every choice but stock, and the source for a region 1..8 (movs r0,#mask; bx lr: the function's first four bytes, its own return). Same bytes and addresses in 1.82 and 1.85; the 1.85 library differs only after the executable segment.",
+  "sites": [
+    {
+      "name": "gate",
+      "target": "0x2a38a704",
+      "expected": "02d4",
+      "choices": {
+        "stock": "02d4",
+        "free": "02e0"
+      },
+      "note": "bmi over the DVD_ERR_REGION return into the path that caches the pass (taken when the drive reports a match) becomes b: always that path"
+    },
+    {
+      "name": "source",
+      "target": "0x2a3748f4",
+      "expected": "1f480022",
+      "choices": {
+        "1": "01207047",
+        "2": "02207047",
+        "3": "04207047",
+        "4": "08207047",
+        "5": "10207047",
+        "6": "20207047",
+        "7": "40207047",
+        "8": "80207047",
+        "stock": "1f480022"
+      },
+      "note": "ldr r0,[pc,#0x7c]; movs r2,#0 (stock) or movs r0,#mask; bx lr"
+    }
+  ],
+  "variants": [
+    {
+      "firmware": "1.85",
+      "sha256": "9942a855ebec8d85a12353f27d25b8bc8d7b29ac24bb86442c2544282e0b072e",
+      "module_sha256": "fefee7cc5b3a1e4d1ebed3248cb554c9ff434f1667d5e571d12b030aafe5d89e",
+      "sites": {
+        "gate": "0x2a38a704",
+        "source": "0x2a3748f4"
+      }
+    }
+  ]
+}

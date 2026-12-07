@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Makes modules/ui/tiles_png.h: the OPTIONS root tiles of our categories.
+"""Makes generated/ui/tiles_png.h: the OPTIONS root tiles of our categories.
 
-Each tile is the empty stock tile (modules/ui/tile_HD.png) with the caption
+Each tile is the empty stock tile (tools/ui/tile_HD.png) with the caption
 drawn in the player's own font, white for the normal state and in the stock
 focus colour for the selected one, as the stock icons (smngbr_0N_N/F_HD.png)
 are. The player's font is not part of this repository, so the header is
@@ -15,7 +15,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-UI = Path(__file__).resolve().parents[2] / "modules" / "ui"
+SRC = Path(__file__).resolve().parents[2]
+TILE = SRC / "tools/ui/tile_HD.png"
+OUT = SRC / "generated/ui/tiles_png.h"
 NORMAL = (255, 255, 255, 255)
 FOCUS = (255, 194, 57, 255)   # icon colour of smngbr_0N_F_HD.png
 CENTRE = (80, 60)             # middle of the stock icons
@@ -52,7 +54,7 @@ def array(name, data):
 def main():
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
-    base = Image.open(UI / "tile_HD.png").convert("RGBA")
+    base = Image.open(TILE).convert("RGBA")
     parts = ["/* Made by tools/ui/make_tiles.py from tile_HD.png; see there. */\n",
              "#ifndef UB_TILES_PNG_H\n#define UB_TILES_PNG_H\n"]
     font = fit(sys.argv[1], [line for _, lines in TILES for line in lines])
@@ -60,7 +62,7 @@ def main():
         parts.append(array("ub_tile_%s_png" % key, tile(base, font, lines, NORMAL)))
         parts.append(array("ub_tile_%s_focus_png" % key, tile(base, font, lines, FOCUS)))
     parts.append("#endif\n")
-    (UI / "tiles_png.h").write_text("".join(parts), newline="\n")
+    OUT.write_text("".join(parts), newline="\n")
 
 
 if __name__ == "__main__":

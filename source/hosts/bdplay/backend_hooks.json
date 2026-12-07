@@ -1,0 +1,25 @@
+{
+  "program": "apl_meda_bdplay",
+  "sha256": "a07b82bc4a3a50594ee97ce9ad6937f8f63b129da0779c15576691e06da9789b",
+  "architecture": "ARMv7 little-endian Thumb; fixed ET_EXEC target addresses",
+  "initialization": "Natural Open or Draw invocation starts worker once; no constructors or remote init. Installed before main by the pre-main loader: hooks are live before the helper first sees the process, so per-instance records (start folder, disc memory, brightness seed) are fetched where they are used, for this pid and birth, with retries (DESIGN-PL 5.5).",
+  "delivery": "premain",
+  "hooks": [
+    {"target_va": 118164, "target_hex": "0x1cd94", "replacement": "ub_hook_open", "original_pointer": "ub_original_open", "overwrite_bytes": 8, "expected_hex": "80b58ab006af7860"},
+    {"target_va": 119188, "target_hex": "0x1d194", "replacement": "ub_hook_draw", "original_pointer": "ub_original_draw", "overwrite_bytes": 8, "expected_hex": "80b58ab006af7860"},
+    {"target_va": 118728, "target_hex": "0x1cfc8", "replacement": "ub_hook_close", "original_pointer": "ub_original_close", "overwrite_bytes": 8, "expected_hex": "80b588b006af0023"},
+    {"target_va": 101008, "target_hex": "0x18a90", "replacement": "ub_hook_session_end", "original_pointer": "ub_original_session_end", "overwrite_bytes": 8, "expected_hex": "70b543f2a0450646", "note": "Stock subtitle session end 0x18a90 (event 0xb234, process exit). Calls ESL_Close only while loaded; the hook ends a session left open after a failed natural Open. Main thread; moves the life record to ENDING under life_lock and fences the presenter before the original, waits for the END once (nested Close or after the original); never runs controller code."},
+    {"target_va": 119468, "target_hex": "0x1d2ac", "replacement": "ub_hook_set_attr", "original_pointer": "ub_original_set_attr", "overwrite_bytes": 8, "expected_hex": "90b58fb006af7860", "note": "ESL_Set_Attr(int[5] {selector, code, -position, size, sync}; set_attr_record.h). Every record goes into Helper's kept settings; the field the selector names goes to TEXT (PGS keeps none), the sync field is the player's own Synchronization row (D := 1000 s). The original (ESL) is never called: 0 is returned."},
+    {"target_va": 99652, "target_hex": "0x18544", "replacement": "ub_hook_srt_toggle", "original_pointer": "ub_original_srt_toggle", "overwrite_bytes": 8, "expected_hex": "30b585b0044602ad", "note": "Stock 0x18544 (APL_MEDA_BDPLAY_chg_srt_to_ds): event 0x8eb5, the OPTIONS popup's External row. Toggles play_dat b5 and calls 0x14370 -> ESL_Set_DisplayMode on the same thread; the hook marks those switches as the viewer's (only they are kept for the disc). Same bytes and address in 1.82 and 1.85."},
+    {"target_va": 120032, "target_hex": "0x1d4e0", "replacement": "ub_hook_set_display", "original_pointer": "ub_original_set_display", "overwrite_bytes": 8, "expected_hex": "80b58ab006af7860", "note": "ESL_Set_DisplayMode(mode, 0 = on). The display intent of Helper's engine (TEXT or PGS), kept while none runs; returns 0, so the firmware's OPTIONS toggle (0x14370) goes on to Draw. The original (ESL) is never called."}
+  ],
+  "payload_source": "lifecycle.c, hooks.c",
+  "variants": [
+    {
+      "firmware": "1.85",
+      "sha256": "62dab1143d4c65f7a099130f58a19b72b48ed676c0bf4122d294904f91756573",
+      "hooks": {"ub_hook_open":"0x1cd94", "ub_hook_draw":"0x1d194", "ub_hook_close":"0x1cfc8", "ub_hook_session_end":"0x18a90", "ub_hook_set_attr":"0x1d2ac", "ub_hook_srt_toggle":"0x18544", "ub_hook_set_display":"0x1d4e0"},
+      "bindings": {}
+    }
+  ]
+}

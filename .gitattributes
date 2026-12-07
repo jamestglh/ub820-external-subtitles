@@ -1,3 +1,8 @@
 USB-CONTENTS/** -text
 # This package verifies its source files byte for byte against manifest.json.
-source/modules/cpu/kernel/** -text
+source/features/cpu/kernel/** -text
+# Vendored third-party sources stay byte-identical to their verified release archives.
+source/third_party/** -text
+source/lib/subtext/tools/*.sh text eol=lf
+# The store's shell tests run in WSL: LF on every checkout.
+source/tests/platform/store/*.sh text eol=lf

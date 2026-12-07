@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="google-site-verification" content="xNu5kI3UlLOP8v_rIn7TvXHBhCwMYeQf-mlKlXvyiGs" />
-  <title>UB820 Helper — Panasonic DP-UB820 external subtitles and tools</title>
-  <meta name="description" content="UB820 Helper: external SRT subtitles with per-disc memory, region choices, a configurable Netflix button and diagnostic tools for the Panasonic DP-UB820. Installation, screenshots and documentation.">
+  <title>UB820 Helper: your own subtitles and extra settings for the Panasonic DP-UB820</title>
+  <meta name="description" content="UB820 Helper: your own .srt, .sup and .txt subtitles in any common character set, a Subtitle Configurator, timing per disc, region choices, PAL DVD and more for the Panasonic DP-UB820. Set-up, screenshots and documentation.">
   <link rel="canonical" href="https://troleqmaster816.github.io/ub820-external-subtitles/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="UB820 Helper">
-  <meta property="og:description" content="External subtitles and modular tools for the Panasonic DP-UB820. Full documentation and screenshots.">
+  <meta property="og:description" content="Your own subtitles and extra settings for the Panasonic DP-UB820. Set-up, screenshots and documentation.">
   <meta property="og:url" content="https://troleqmaster816.github.io/ub820-external-subtitles/">
-  <meta property="og:image" content="https://troleqmaster816.github.io/ub820-external-subtitles/images/helper-overlay.jpg">
+  <meta property="og:image" content="https://troleqmaster816.github.io/ub820-external-subtitles/images/subtitle-on-film.png">
   <style>
 :root { color-scheme: light; --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa; --link: #0969da; }
 * { box-sizing: border-box; }
@@ -56,6 +56,10 @@ th, td { padding: 10px 13px; border: 1px solid var(--line); text-align: left; ve
 th { font-weight: 650; background: var(--soft); }
 tr:nth-child(even) { background: #fafbfc; }
 td img { display: block; width: 100%; min-width: 220px; }
+details { margin-block: 0 18px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 6px; }
+details[open] > summary { margin-bottom: 12px; }
+summary { cursor: pointer; font-weight: 650; }
+summary:focus-visible { outline: 3px solid var(--link); outline-offset: 4px; }
 footer { padding-block: 24px 32px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 @media (max-width: 600px) { .header-inner, main, footer { width: calc(100% - 32px); } main { padding-top: 24px; } h1 { font-size: 1.8rem; } h2 { font-size: 1.3rem; } th, td { padding: 8px 10px; } }
 @media print { .site-header, .skip-link, footer { display: none; } main { width: 100%; } .table-scroll, pre { overflow: visible; } td img { min-width: 0; } a { color: inherit; } }
@@ -66,16 +70,29 @@ footer { padding-block: 24px 32px; border-top: 1px solid var(--line); font-size:
   <header class="site-header"><div class="header-inner"><a class="brand" href="https://troleqmaster816.github.io/ub820-external-subtitles/">UB820 Helper</a><a class="repo-link" href="https://github.com/troleqmaster816/ub820-external-subtitles">View on GitHub ↗</a></div></header>
   <main id="content"><article>
 <h1 id="ub820-helper">UB820 Helper</h1>
-<p>External <code>.srt</code> subtitles and extra settings for the <strong>Panasonic DP-UB820</strong>,
-supporting firmware <strong>1.82</strong> and <strong>1.85</strong>. It runs in RAM and leaves your
-player's firmware untouched; your saved preferences stay on the USB stick.</p>
-<p>Choose subtitle files during playback, adjust their size, position, timing and
-brightness, and let each Blu-ray remember its own subtitles automatically.
-<strong>UB820 Helper</strong> also adds disc region switching, auto power-off control, and
-optional diagnostics. Press the <strong>Netflix</strong> button to open Helper over the home
-screen, menus or a film, or open <strong>Player Settings &gt; System &gt; UB820 Helper</strong>.</p>
-<p><a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.3">Download 0.3 and release notes</a>
-· <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/USB-CONTENTS/sub/modules.cfg">Configuration</a></p>
+<p>Your own subtitles and extra settings for the <strong>Panasonic DP-UB820</strong> Blu-ray player. Helper runs from a USB stick,
+lives in the player's memory and leaves its firmware untouched: unplug the player and it is stock again.</p>
+<p><a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4">Download 0.4</a>
+· <a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4">What's new in 0.4</a>
+· <a href="#set-it-up">Set it up</a>
+· <a href="#questions-and-fixes">Questions</a></p>
+<p align="center">
+  <img src="images/subtitle-on-film.png" alt="A two-line subtitle drawn by UB820 Helper in the Soft Grey look over a film">
+</p>
+
+<h2 id="what-you-can-do">What you can do</h2>
+<ul>
+<li><strong>Watch any film with subtitles from your USB stick.</strong> Pick <code>.srt</code> files, Blu-ray image subtitles (<code>.sup</code>) or
+  <code>.txt</code> files with subtitles from a list, during the film or before it starts.</li>
+<li><strong>Make subtitles look the way you like.</strong> Choose one of seven looks or make your own in the Subtitle
+  Configurator: font, size, brightness, edge, colour and height.</li>
+<li><strong>Forget about character sets.</strong> Files from Windows-era rips in Polish, Czech, Russian, Greek, Turkish and many
+  more show the right letters. No converting to UTF-8.</li>
+<li><strong>Get the timing right.</strong> Move subtitles earlier or later in small steps while the film plays. Each disc
+  remembers its file and its timing.</li>
+<li><strong>Change what the player normally won't let you:</strong> Blu-ray and DVD region, PAL DVDs on North American players,
+  skipping through warnings and trailers, the Netflix button and auto power-off.</li>
+</ul>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -85,197 +102,378 @@ screen, menus or a film, or open <strong>Player Settings &gt; System &gt; UB820 
 </thead>
 <tbody>
 <tr>
-<td><img alt="Choose an external subtitle file" src="images/subtitle-browser.jpg" /></td>
-<td><img alt="External subtitles during playback" src="images/subtitle-playback.jpg" /></td>
+<td><img src="images/external-subtitles.png" width="480" alt="External Subtitles list in the Folders view, the loaded file marked with a dot"></td>
+<td><img src="images/subtitle-configurator.png" width="480" alt="Subtitle Configurator with the Looks tab open and Cinema Box shown over a film"></td>
 </tr>
 <tr>
-<td>Browse folders in <strong>OPTIONS &gt; External Subtitles</strong></td>
-<td>The selected subtitle file during a film</td>
+<td>Pick a file in <strong>External Subtitles</strong></td>
+<td>Choose a look in the <strong>Subtitle Configurator</strong></td>
 </tr>
 </tbody>
 </table></div>
-<h2 id="setup">Setup</h2>
-<p>You need a <strong>FAT32 USB stick</strong> and a DP-UB820 on firmware <strong>1.82</strong> or <strong>1.85</strong>.
-The release ZIP contains everything ready to copy to the stick.</p>
-<ol>
-<li>Extract the release ZIP to the root of the USB stick (or copy the contents of
-   <a href="https://github.com/troleqmaster816/ub820-external-subtitles/tree/main/USB-CONTENTS"><code>USB-CONTENTS/</code></a>).
-   Keep <code>LOADER.MKV</code> right next to the <code>sub</code> folder.</li>
-<li>Put your <code>.srt</code> files anywhere on the stick — subfolders work. Save them as
-   <strong>UTF-8</strong> so accented characters display properly.</li>
-<li>Start from a clean player boot. If Quick Start is on, unplug the player for
-   a few seconds first.</li>
-<li>Plug in the stick, open <strong>USB &gt; Video</strong>, and launch <code>LOADER.MKV</code>. The player
-   will say the file cannot be opened — dismiss that message.</li>
-<li>Play a disc and open <strong>OPTIONS &gt; External Subtitles</strong> to pick a subtitle file.</li>
-</ol>
-<p>The helper stays active until the player fully restarts (Quick Start standby
-may keep it running). Leave the USB stick plugged in while using external
-subtitles or saving settings.</p>
-<h3 id="updating-from-an-earlier-version">Updating from an earlier version</h3>
-<p>Replace <strong><code>LOADER.MKV</code></strong> and <strong><code>sub/engage</code></strong> on your stick with the new
-files, then fully restart the player before launching the helper again. Keep
-your existing <code>sub/modules.cfg</code>, saved settings (<code>sub/ub820_menu.cfg</code>,
-<code>sub/ub820_subtitles.cfg</code>), and any SSH files.</p>
-<h2 id="external-subtitles">External subtitles</h2>
-<p>Open <strong>OPTIONS &gt; External Subtitles</strong>, browse to an <code>.srt</code> file, and press
-<strong>OK</strong>. Subtitles start at the current playback position and automatically turn
-on even if you previously turned them off. Selecting the same file again reloads
-it. <strong>Subtitles: Off</strong> hides external subtitles without affecting the disc's own
-subtitle track.</p>
-<ul>
-<li><strong>Remembers where you left off:</strong> The browser reopens in the folder of the
-  last subtitle file you chose, including after a restart.</li>
-<li><strong>Per-disc subtitle memory:</strong> Each Blu-ray remembers the <code>.srt</code> file you
-  chose for it, along with its synchronization and character code (up to 200
-  discs, stored in <code>sub/ub820_subtitles.cfg</code>). The next time you play that
-  disc, your subtitles load automatically instead of <code>sub/sub.srt</code>. If the file
-  was moved or deleted, it falls back cleanly to <code>sub/sub.srt</code>. Delete
-  <code>sub/ub820_subtitles.cfg</code> to clear saved discs, or set <code>memory=off</code> under
-  <code>[external_subtitles]</code> in <code>modules.cfg</code> to disable it. (Applies to Blu-ray
-  discs, not DVDs.)</li>
-<li><strong>Saved position and size:</strong> Changes you make to subtitle <strong>position</strong> or
-  <strong>size</strong> in the player's <strong>Subtitle Settings</strong> are remembered automatically
-  for future films. English labels fill in missing text on European-language
-  menus.</li>
-<li><strong>Smooth timing:</strong> Fractional subtitle timing is on by default, avoiding the
-  player's built-in whole-second stepping.</li>
-</ul>
-<h3 id="text-brightness">Text brightness</h3>
-<p>Adjust external subtitle brightness from <strong>OPTIONS &gt; External Subtitles</strong>:</p>
-<ul>
-<li><strong>Left / Right:</strong> step by 1%. <strong>Up / Down:</strong> step by 10%.</li>
-<li>Changes preview live, including while paused.</li>
-<li><strong>OK:</strong> save. <strong>Return:</strong> cancel and restore the previous brightness.</li>
-<li><strong>Reset text brightness:</strong> restore and save <strong>Original (100%)</strong>.</li>
-</ul>
-<p>Lower values darken the text while keeping its black outline (<strong>0%</strong> draws
-black text; use <strong>Subtitles: Off</strong> to hide subtitles). This is independent of
-the player's <strong>Subtitle Luminance</strong> setting for disc subtitles.</p>
-<h2 id="ub820-helper_1">UB820 Helper</h2>
-<p>Open Helper from <strong>OPTIONS</strong>, <strong>Player Settings &gt; System</strong>, or the <strong>Netflix</strong>
-button. Press <strong>Netflix</strong> again or <strong>Return</strong> to close it.</p>
-<p align="center">
-  <img src="images/helper-overlay.jpg" width="640" alt="UB820 Helper over the home screen">
-</p>
+<h2 id="what-you-need">What you need</h2>
 <div class="table-scroll"><table>
 <thead>
 <tr>
-<th>Setting</th>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Player</strong></td>
+<td>Panasonic DP-UB820 or DP-UB824. The DP-UB420, DP-UB424 and DP-UB9000 are not supported.</td>
+</tr>
+<tr>
+<td><strong>Firmware</strong></td>
+<td>1.82 or 1.85. Firmware 1.84 is not supported: update the player to 1.85 first.</td>
+</tr>
+<tr>
+<td><strong>USB stick</strong></td>
+<td>Formatted as <strong>FAT32</strong>, in the <strong>front</strong> USB port. Use one Helper stick at a time.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Helper is tested on firmware 1.82; 1.85 should work too. Reports from 1.85 owners are welcome.</p>
+<p>Newer revision "A" players have not been tried yet.</p>
+<h2 id="set-it-up">Set it up</h2>
+<ol>
+<li>Extract the release ZIP to the root of the USB stick, so that <code>LOADER.MKV</code> sits next to the <code>sub</code> folder.</li>
+<li>Copy your subtitle files anywhere on the stick. Folders are fine.</li>
+<li>Start from a fresh power-up. If Quick Start is on, unplug the player for a few seconds first.</li>
+<li>Put the stick in the front USB port, open <strong>USB &gt; Video</strong> and play <code>LOADER.MKV</code>. The player says the file
+   cannot be played: that is expected. Close the message.</li>
+<li>Play a disc and press <strong>INTERNET</strong> on the remote. The subtitle list opens.</li>
+</ol>
+<p>Helper stays active until the player fully restarts (with Quick Start on, that can be days). Leave the stick in the
+player while Helper runs: your subtitle files and your choices live on it.</p>
+<p>To go back to the stock player, unplug it for a few seconds and start it without playing <code>LOADER.MKV</code>.</p>
+<h3 id="updating-from-03-or-031">Updating from 0.3 or 0.3.1</h3>
+<ol>
+<li>Copy <code>sub/engage</code> and the <code>sub/helper-fonts</code> folder from the new ZIP to your stick, replacing the old
+   <code>sub/engage</code>. <code>LOADER.MKV</code> is the same as in 0.3: leave it as it is.</li>
+<li>Keep your other files in <code>sub/</code>: your saved choices, the subtitle memory of your discs and any SSH files stay
+   as they are.</li>
+<li>Unplug the player for a few seconds, start it and play <code>LOADER.MKV</code> as usual.</li>
+</ol>
+<p>If you kept your own <code>sub/modules.cfg</code> from 0.3, the <strong>CPU optimization</strong> row stays hidden. To see it, take the new
+<code>modules.cfg</code>, or set <code>enabled=1</code> under <code>[cpu]</code> in yours.</p>
+<p>The INTERNET button now opens your subtitles instead of the internet portal. To get the portal back, set
+<code>internet_key=internet</code> under <code>[remote]</code> in <code>sub/modules.cfg</code>.</p>
+<h2 id="open-ub820-helper">Open UB820 Helper</h2>
+<ul>
+<li>Press the <strong>Netflix button</strong> anywhere: on the home screen, in a menu or during a film. Press it again to close.</li>
+<li>Or press <strong>OPTION</strong> and choose the <strong>UB820 Helper</strong> tile.</li>
+<li>Or open <strong>Setup &gt; Player Settings &gt; System &gt; UB820 Helper</strong>.</li>
+</ul>
+<p>During playback, the <strong>INTERNET</strong> button opens the subtitle list. RETURN goes back one step.</p>
+<h2 id="pick-a-subtitle-file">Pick a subtitle file</h2>
+<p>Press <strong>INTERNET</strong>, or press <strong>OPTION</strong> and choose <strong>External Subtitles</strong>. Highlight a file and press <strong>OK</strong>. The
+subtitles start at the current point of the film, and a line under the list confirms the file is loaded. The file
+in use is marked with a dot.</p>
+<p align="center">
+  <img src="images/external-subtitles-all.png" width="640" alt="External Subtitles in the All subtitles view, every subtitle file of the stick in one list">
+</p>
+
+<p>The list shows <code>.srt</code> files, Blu-ray image subtitles (<code>.sup</code>, sometimes called PGS) and <code>.txt</code> files that contain
+subtitles. Other <code>.txt</code> files stay hidden. A folder shows up to 64 entries.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Button</th>
 <th>What it does</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Blu-ray region</strong></td>
-<td>Choose <strong>Player default</strong>, <strong>A</strong>, <strong>B</strong>, <strong>C</strong> or <strong>A+B+C</strong>. Takes effect on the next disc launch (eject and reinsert if a disc is already playing).</td>
+<td>RED</td>
+<td>Turns subtitles on or off. The disc's own subtitles are not affected.</td>
 </tr>
 <tr>
-<td><strong>DVD region</strong></td>
-<td>Choose <strong>Player default</strong>, <strong>No region check</strong>, <strong>Auto</strong> or <strong>1–8</strong>. Note that the drive itself may still block encrypted out-of-region DVDs.</td>
+<td>GREEN</td>
+<td>Text brightness. ◀▶ change it by 1 %, ▲▼ by 10 %, OK keeps it, RETURN cancels. The film keeps playing.</td>
 </tr>
 <tr>
-<td><strong>Netflix button</strong></td>
-<td>Open Helper, open Netflix as usual, or do nothing.</td>
+<td>YELLOW</td>
+<td>Switches between <strong>Folders</strong> and <strong>All subtitles</strong>, every subtitle file of the stick in one list.</td>
 </tr>
 <tr>
-<td><strong>Auto power-off</strong></td>
-<td>Keep the player's automatic idle shutdown on, or disable it. Manual power-off still works normally.</td>
-</tr>
-<tr>
-<td><strong>CPU optimization</strong></td>
-<td>Experimental option to lower background CPU usage (only shown if enabled in <code>modules.cfg</code>).</td>
-</tr>
-<tr>
-<td><strong>Start SSH / Stop SSH</strong></td>
-<td>Diagnostic shell access (only shown if enabled in <code>modules.cfg</code>).</td>
-</tr>
-<tr>
-<td><strong>Helper log / Save log to USB</strong></td>
-<td>View recent helper messages or save them to the USB stick.</td>
+<td>BLUE</td>
+<td>Lists folders first or files first.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Choices made in the menu are saved to <strong><code>sub/ub820_menu.cfg</code></strong>. If a USB write
-fails, the menu lets you know and you can choose the option again to retry.</p>
-<h2 id="configuration">Configuration</h2>
-<p>Edit <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/USB-CONTENTS/sub/modules.cfg"><code>sub/modules.cfg</code></a> to enable or disable
-modules or change starting defaults, then restart the player and launch the
-helper again. Settings saved through the on-screen menus (<code>sub/ub820_menu.cfg</code>)
-take priority over <code>modules.cfg</code>; delete <code>sub/ub820_menu.cfg</code> to go back to
-your <code>modules.cfg</code> defaults.</p>
-<p>Out of the box, external subtitles, Helper menus, region controls, the Netflix
-shortcut and logging are enabled; regions stay on <strong>Player default</strong>, text
-brightness is <strong>100%</strong>, and auto power-off stays <strong>On</strong>. <strong>SSH, CPU
-optimization, and detailed diagnostics are off by default.</strong></p>
-<h3 id="cpu-optimization">CPU optimization (experimental)</h3>
-<p>To show the <strong>CPU optimization</strong> toggle in Helper, add or edit in <code>modules.cfg</code>:</p>
-<pre><code class="language-ini">[cpu]
-enabled=1
-optimize=off
-</code></pre>
-<p>Then switch <strong>CPU optimization</strong> to <strong>On</strong> in Helper. If a saved startup
-activation does not stay healthy, the helper automatically skips auto-enabling
-it on the next boot so you are never stuck in a bad state (you can still turn
-it on manually). Tested in short playback sessions on 1.82; not yet tested on
-1.85. See the <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/modules/cpu/README.md">CPU module documentation</a> for
-details.</p>
-<h3 id="ssh">SSH (diagnostic)</h3>
-<p>Set <code>enabled=1</code> under <code>[ssh]</code> in <code>modules.cfg</code>, place your public key in
-<code>sub/authorized_keys</code>, restart the player, and launch the helper. Choose
-<strong>Start SSH</strong> in Helper to see the player's address:</p>
+<p>Playback buttons keep working while the list is open: pause, skip, fast forward and stop go straight to the film.</p>
+<p><strong>Each disc remembers its file.</strong> The next time you play a Blu-ray, its subtitles come back on their own, with
+the timing and character set you chose (up to 200 discs). A disc you have never set up opens <code>sub/sub.srt</code> if
+that file exists. If a remembered file was moved or deleted, Helper tells you so and shows no subtitles, so you
+never get another film's subtitles by mistake.</p>
+<p><strong>Timing and letters</strong> live in the player's own <strong>Subtitle Settings</strong> page (OPTION menu), next to <strong>Subtitle
+Configurator</strong>:</p>
+<ul>
+<li><strong>Synchronization</strong> opens a small window. Move the subtitles up to 5 minutes earlier or later, in steps of
+  0.05 s (◀▶) or 1 s (▲▼). RED <strong>Last line now</strong> and BLUE <strong>Next line now</strong> line up a subtitle with the words you have
+  heard; YELLOW <strong>As in file</strong> goes back to the file's own timing. OK saves it for this disc.</li>
+<li><strong>Character Code</strong> sets how the file's letters are read. Helper recognises the character set (sometimes called
+  encoding) of most files on its own. When it is not sure, it asks once: <strong>Which line looks right?</strong> Pick the line
+  that reads correctly and press OK. The answer is kept for that file.</li>
+</ul>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img src="images/synchronization.png" width="480" alt="Synchronization window at the top of the screen, subtitles 1.25 s earlier"></td>
+<td><img src="images/which-line-looks-right.png" width="480" alt="Which line looks right? question with two readings of the same French line"></td>
+</tr>
+<tr>
+<td><strong>Synchronization</strong> during a film</td>
+<td><strong>Which line looks right?</strong></td>
+</tr>
+</tbody>
+</table></div>
+<details>
+<summary>Character sets Helper reads</summary>
+<p>Unicode (UTF-8, UTF-16 and UTF-32), Central European (Windows-1250 and ISO-8859-2), Western (Windows-1252 and
+ISO-8859-15), Cyrillic (Windows-1251, ISO-8859-5 and KOI8-R), Greek (Windows-1253 and ISO-8859-7), Turkish
+(Windows-1254 and ISO-8859-9), Baltic (Windows-1257 and ISO-8859-13), Hebrew (Windows-1255), Arabic (Windows-1256)
+and Simplified Chinese (GB2312).</p>
+</details>
+<h2 id="make-subtitles-look-your-way">Make subtitles look your way</h2>
+<p>Open the <strong>Subtitle Configurator</strong> from the top row of the UB820 Helper page, or from <strong>Subtitle Settings</strong> during
+a film. A panel opens at the top of the screen and the subtitle below it changes as you move between looks, so you
+see the result on your own film before you keep it.</p>
+<p align="center">
+  <img src="images/subtitle-configurator.png" width="720" alt="Subtitle Configurator: Looks tab with eight tiles, Cinema Box focused, its subtitle shown over the film below the panel">
+</p>
+
+<ul>
+<li><strong>Looks:</strong> Classic (the player's own subtitles, exactly), Soft Grey, Clean, Bold Edge, Cinema Box, Yellow,
+  Large &amp; Clear, and <strong>Your style</strong>. Press OK on a look to use it.</li>
+<li><strong>Adjust:</strong> Font, Size, Brightness, Edge, Colour and Height. Changing the font, size, edge, colour or height
+  makes Your style.</li>
+<li><strong>Details:</strong> finer control of the text, outline, shadow, box and layout.</li>
+<li><strong>Applies to:</strong> one style for all screens, or separate ones for SDR, HDR and Dolby Vision.</li>
+<li><strong>Fonts:</strong> the player's own fonts, or one of three that come with Helper: Noto Sans, Liberation Sans and
+  Atkinson Hyperlegible.</li>
+</ul>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img src="images/look-classic.png" width="480" alt="The Classic look: the player's own white subtitles with a black edge"></td>
+<td><img src="images/look-soft-grey.png" width="480" alt="The Soft Grey look: warm grey text with a soft edge"></td>
+</tr>
+<tr>
+<td>Classic</td>
+<td>Soft Grey</td>
+</tr>
+<tr>
+<td><img src="images/look-cinema-box.png" width="480" alt="The Cinema Box look: white text on a dark box"></td>
+<td><img src="images/look-large-clear.png" width="480" alt="The Large and Clear look: large bold text on a dark box"></td>
+</tr>
+<tr>
+<td>Cinema Box</td>
+<td>Large &amp; Clear</td>
+</tr>
+</tbody>
+</table></div>
+<p>Your choice is saved on the stick and used for every film. Blu-ray image subtitles (<code>.sup</code>) keep their own look:
+they are pictures, so the Configurator says so while one is playing.</p>
+<h2 id="player-options">Player options</h2>
+<p>The <strong>UB820 Helper</strong> page and its copy in <strong>Setup &gt; Player Settings &gt; System &gt; UB820 Helper</strong> hold Helper's
+settings. Every choice is saved on the USB stick and comes back the next time you start Helper.</p>
+<p align="center">
+  <img src="images/helper-page.png" width="640" alt="UB820 Helper page in the OPTION menu with its rows and their values">
+</p>
+
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Row</th>
+<th>What it does</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Subtitle Configurator</strong></td>
+<td>Opens the Subtitle Configurator. Shows the look in use.</td>
+<td>Classic</td>
+</tr>
+<tr>
+<td><strong>Blu-ray region</strong></td>
+<td>Plays Blu-rays from other regions: <strong>A</strong>, <strong>B</strong>, <strong>C</strong> or all three. Takes effect with the next disc.</td>
+<td>Player default</td>
+</tr>
+<tr>
+<td><strong>DVD region</strong></td>
+<td>Plays DVDs from other regions: no region check, <strong>Auto</strong>, or a region from 1 to 8. The drive may still refuse some encrypted DVDs from another region.</td>
+<td>Player default</td>
+</tr>
+<tr>
+<td><strong>PAL DVD</strong></td>
+<td>Only on North American players, which cannot play PAL DVDs: turn it On to play them. Takes effect with the next disc. Not yet tested on a North American player; <a href="https://github.com/troleqmaster816/ub820-external-subtitles/issues">let me know</a> how it works.</td>
+<td>Off</td>
+</tr>
+<tr>
+<td><strong>Unlock disc controls</strong></td>
+<td>Lets you skip, fast forward, jump to a chapter, open the menu and change audio or subtitles where a disc normally blocks it, such as during warnings and trailers. Takes effect with the next disc. Discs that ignore the remote in their own menus stay as they are. Not yet tested on every player; <a href="https://github.com/troleqmaster816/ub820-external-subtitles/issues">let me know</a> if something looks wrong.</td>
+<td>Off</td>
+</tr>
+<tr>
+<td><strong>Netflix button</strong></td>
+<td>Opens UB820 Helper, opens Netflix as usual, or does nothing.</td>
+<td>UB820 Helper</td>
+</tr>
+<tr>
+<td><strong>Auto power-off</strong></td>
+<td>Keeps or turns off the player's automatic shutdown when idle. Switching the player off by hand always works.</td>
+<td>On</td>
+</tr>
+<tr>
+<td><strong>CPU optimization</strong></td>
+<td>Lets two of the player's background tasks rest until they have work, so the player runs cooler. Not yet tested on every player; <a href="https://github.com/troleqmaster816/ub820-external-subtitles/issues">let me know</a> if something looks wrong.</td>
+<td>Off</td>
+</tr>
+<tr>
+<td><strong>Helper log</strong> / <strong>Save log to USB</strong></td>
+<td>Shows Helper's recent messages, or saves them to the stick.</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>Helper tells you whether a change is saved. With no stick in the port, a change is applied until the next restart
+and the page says so.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img src="images/setup-tile.png" width="480" alt="UB820 Helper in Setup, Player Settings, System, with the same rows"></td>
+<td><img src="images/helper-page-pal-dvd.png" width="480" alt="UB820 Helper page on a North American player, with the PAL DVD row under DVD region"></td>
+</tr>
+<tr>
+<td>The same rows in <strong>Setup</strong></td>
+<td><strong>PAL DVD</strong> on a North American player</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="questions-and-fixes">Questions and fixes</h2>
+<p><strong>Helper does not start.</strong> Start from a fresh power-up: unplug the player for a few seconds, then play
+<code>LOADER.MKV</code> from <strong>USB &gt; Video</strong>. Check that the stick is FAT32, in the front port, and that <code>LOADER.MKV</code> is next
+to the <code>sub</code> folder.</p>
+<p><strong>My file is not in the list.</strong> Helper lists <code>.srt</code>, <code>.sup</code> and <code>.txt</code> files with subtitles, up to 64 entries per
+folder.
+MicroDVD, ASS/SSA and VobSub (<code>.sub</code> with <code>.idx</code>) files are not read: convert them to <code>.srt</code>. Press YELLOW to see
+every subtitle file of the stick in one list.</p>
+<p><strong>The letters are wrong.</strong> Open <strong>Subtitle Settings &gt; Character Code</strong> and pick the right character set for this
+file. Helper remembers it.</p>
+<p><strong>Subtitles come too early or too late.</strong> Open <strong>Subtitle Settings &gt; Synchronization</strong> and move them; OK saves it
+for this disc.</p>
+<p><strong>"Some characters cannot be shown".</strong> The file contains letters none of the fonts can draw. Try another font in
+the Subtitle Configurator, or check the file's character set. Hebrew and Arabic are shown left to right.</p>
+<p><strong>"Remembered subtitle file could not be opened".</strong> The file this disc remembered was moved, renamed or deleted.
+Pick it again from the list.</p>
+<p><strong>A change says "Applied for now".</strong> Helper could not save it to the stick, usually because the stick was taken
+out. The change works until the next restart; choose it again with the stick in place to keep it.</p>
+<p><strong>The list says "USB busy".</strong> Helper was writing to the stick at that moment. Choose the file again.</p>
+<p><strong>A very large file takes a moment.</strong> Files up to 4 MB are read; the biggest take two or three seconds to appear.</p>
+<p><strong>Something froze.</strong> Unplug the player for a few seconds and start it without <code>LOADER.MKV</code>: it is stock again. If
+you can, start Helper once more, choose <strong>Save log to USB</strong> and attach <code>sub/ub820_submenu.log</code> to a
+<a href="https://github.com/troleqmaster816/ub820-external-subtitles/issues">new issue</a>.</p>
+<h2 id="advanced">Advanced</h2>
+<details>
+<summary>Settings file: <code>sub/modules.cfg</code></summary>
+<p><a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/USB-CONTENTS/sub/modules.cfg"><code>sub/modules.cfg</code></a> sets what Helper starts with. Each section is one part of Helper,
+and its comments explain every line. Restart the player after editing it. Choices made in Helper's menus are saved
+in <code>sub/ub820_menu.cfg</code> and win over <code>modules.cfg</code>; delete that file to go back to the <code>modules.cfg</code> values.</p>
+</details>
+<details>
+<summary>What Helper keeps on the stick</summary>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LOADER.MKV</code></td>
+<td>starts Helper</td>
+</tr>
+<tr>
+<td><code>sub/engage</code></td>
+<td>Helper itself</td>
+</tr>
+<tr>
+<td><code>sub/modules.cfg</code></td>
+<td>the settings file</td>
+</tr>
+<tr>
+<td><code>sub/helper-fonts/</code></td>
+<td>the three fonts that come with Helper, with their licences</td>
+</tr>
+<tr>
+<td><code>sub/sub.srt</code></td>
+<td>subtitles for discs you have not set up yet (optional)</td>
+</tr>
+<tr>
+<td><code>sub/ub820_menu.cfg</code></td>
+<td>choices made in Helper's menus</td>
+</tr>
+<tr>
+<td><code>sub/ub820_subtitles.cfg</code></td>
+<td>the file and timing each disc remembers</td>
+</tr>
+<tr>
+<td><code>sub/ub820_encodings.cfg</code></td>
+<td>the character set chosen for each file</td>
+</tr>
+<tr>
+<td><code>sub/ub820_submenu.log</code>, <code>sub/ub820_submenu.prev.log</code></td>
+<td>logs, when saved</td>
+</tr>
+</tbody>
+</table></div>
+</details>
+<details>
+<summary>Logs</summary>
+<p>Choose <strong>Save log to USB</strong> on the UB820 Helper page whenever you need a log. To save it all the time, set
+<code>save=always</code> under <code>[log]</code> in <code>modules.cfg</code>. The previous session's log is kept as <code>sub/ub820_submenu.prev.log</code>.
+Set <code>diagnostics=1</code> to also record crashes and the player's own messages.</p>
+</details>
+<details>
+<summary>SSH</summary>
+<p>Set <code>enabled=1</code> under <code>[ssh]</code> in <code>modules.cfg</code>, put your public key in <code>sub/authorized_keys</code>, restart the player
+and start Helper. Choose <strong>Start SSH</strong> on the UB820 Helper page to see the player's address:</p>
 <pre><code class="language-sh">ssh -p 2222 root@PLAYER_IP
 </code></pre>
-<p>SSH runs in RAM and disappears on a full restart. Optional password login and
-autostart on helper launch are documented in
-<a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/USB-CONTENTS/sub/modules.cfg"><code>modules.cfg</code></a>. Only enable SSH on a trusted
-network. See the <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/tools/ssh/README.md">SSH documentation</a> for
-included tools and details.</p>
-<h3 id="logging">Logging</h3>
-<p>Use <strong>Save log to USB</strong> in Helper whenever you need a log, or enable continuous
-saving in <code>modules.cfg</code>:</p>
-<pre><code class="language-ini">[log]
-save=always
-</code></pre>
-<p>Logs are written to <code>sub/ub820_submenu.log</code>, with the previous session kept as
-<code>sub/ub820_submenu.prev.log</code>. Set <code>diagnostics=1</code> to also record crashes, hung
-threads and kernel messages.</p>
-<h2 id="compatibility-and-limits">Compatibility and limits</h2>
-<ul>
-<li><strong>Firmware 1.82:</strong> primary development and hardware-testing target.</li>
-<li><strong>Firmware 1.85:</strong> supported, though not every feature has been tested on
-  1.85 hardware yet.</li>
-<li><strong>Firmware 1.84:</strong> not supported.</li>
-<li><strong>Subtitle files:</strong> must be UTF-8 (BOM optional); up to <strong>64 entries per
-  folder</strong> and <strong>250 bytes</strong> per full path.</li>
-<li><strong>Automatic Blu-ray region (<code>bd_auto=1</code>):</strong> experimental and HDMV-only — for
-  Java (BD-J) discs, pick a specific region letter instead.</li>
-</ul>
-<h2 id="troubleshooting">Troubleshooting</h2>
-<ul>
-<li><strong>Player gets stuck on "Reading" or won't open USB files:</strong> make sure you
-  updated <strong><code>LOADER.MKV</code></strong> to the 0.3 version as well as <code>sub/engage</code>, then
-  power-cycle the player.</li>
-<li><strong>Accented letters are missing or cut off the rest of the line:</strong> convert the
-  <code>.srt</code> file from ANSI / Windows-1250 / Latin-1 to <strong>UTF-8</strong>.</li>
-<li><strong>Helper is missing from Player Settings:</strong> exit Player Settings and open it
-  once more. If it still doesn't appear, power-cycle the player and relaunch
-  <code>LOADER.MKV</code>.</li>
-<li><strong>Edits to <code>modules.cfg</code> don't take effect:</strong> saved menu settings in
-  <code>sub/ub820_menu.cfg</code> override <code>modules.cfg</code>. Both files are read when the
-  helper starts.</li>
-<li><strong>Something freezes or misbehaves:</strong> save the log if you can, then unplug the
-  player for a few seconds and power it back on without launching <code>LOADER.MKV</code>
-  to return to completely stock firmware.</li>
-</ul>
-<h2 id="source-and-license">Source and license</h2>
-<p>See <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> for building from source and module
-development. The prebuilt helper is <code>USB-CONTENTS/sub/engage</code> (release 0.3).</p>
-<p>UB820 Helper is <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/LICENSE">MIT-licensed</a>. Bundled components keep their own
-licenses: <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/tools/ssh/README.md">SSH tools and BusyBox</a>,
-<a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/modules/cpu/kernel/README.md">CPU kernel component</a>, and
-<a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/licenses/README.md">GNU C Library</a>.
-This is an unofficial project, not affiliated with Panasonic.</p>
+<p>SSH runs in memory and is gone after a full restart. The player keeps the same host key on the stick, so your SSH
+client does not warn after a restart. Only turn SSH on in a network you trust. More in
+<a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/tools/ssh/README.md">source/tools/ssh/README.md</a>.</p>
+</details>
+<h2 id="source-and-licence">Source and licence</h2>
+<p>See <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> for building Helper from source.</p>
+<p>UB820 Helper is <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/LICENSE">MIT-licensed</a>. Bundled components keep their own licences:
+<a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/tools/ssh/README.md">SSH tools and BusyBox</a>, <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/features/cpu/kernel/README.md">CPU kernel component</a>,
+<a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/source/licenses/README.md">GNU C Library</a>, and the fonts Noto Sans, Liberation Sans and Atkinson Hyperlegible
+under the SIL Open Font License (<code>sub/helper-fonts/</code>).</p>
+<p>This is an unofficial project and is not affiliated with Panasonic.</p>
   </article></main>
   <footer>Documentation from the <a href="https://github.com/troleqmaster816/ub820-external-subtitles/blob/main/README.md">project README</a>. <a href="https://github.com/troleqmaster816/ub820-external-subtitles">Source code on GitHub</a>.</footer>
 </body>
