@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "uop",
+  "order": 52,
+  "patches": [
+    {
+      "name": "bd",
+      "manifest": "features/uop/bd_patches.json"
+    },
+    {
+      "name": "dvd",
+      "manifest": "features/uop/dvd_patches.json"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "format": "ub820-patches-v1",
+  "program": "apl_bdv",
+  "firmware": "1.82",
+  "sha256": "0eed5038db1c678b14cf666752c1c02db6c884ec1229329b9867f4342544714d",
+  "delivery": "premain",
+  "note": "0x4a5b8 turns the drive's region answer (SDL_GetRegionInfo) into 1, 2 or 4 with one movs r3,#imm each; 0x4aea0 keeps it, BDROM_PCE_LB_SetPlayerConfigPSR copies it into PSR20. Each site stays one 16-bit movs: no instruction boundary changes. The region module picks one choice per site (ub_bd_region_for of the decision and that site's stock value).",
+  "sites": [
+    {"name": "drive_a", "target": "0x4a738", "expected": "0123", "choices": {"1": "0123", "2": "0223", "4": "0423", "7": "0723"}, "note": "movs r3,#1: the drive says region A"},
+    {"name": "drive_b", "target": "0x4a7bc", "expected": "0223", "choices": {"1": "0123", "2": "0223", "4": "0423", "7": "0723"}, "note": "movs r3,#2: the drive says region B"},
+    {"name": "drive_c", "target": "0x4a7c2", "expected": "0423", "choices": {"1": "0123", "2": "0223", "4": "0423", "7": "0723"}, "note": "movs r3,#4: the drive says region C"}
+  ],
+  "variants": [
+    {"firmware": "1.85", "sha256": "07f150cf640cf63a91a25994197ae26fb91f755e38b8a8313ee9c00a9280899f", "sites": {"drive_a": "0x4a738", "drive_b": "0x4a7bc", "drive_c": "0x4a7c2"}}
+  ]
+}

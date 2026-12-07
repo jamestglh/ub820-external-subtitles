@@ -1,0 +1,53 @@
+{
+  "format": "ub820-ui-hooks-v1",
+  "program": "apl_meda_dvdv",
+  "firmware": "1.82",
+  "sha256": "8ab24aac32c99775c2452d87cd5864b25f66e092cdebef3411100735df75835e",
+  "payload_source": "pal_moc.c",
+  "initialize_by_loader_only": true,
+  "delivery": "premain",
+  "hooks": [
+    {
+      "target": "0x2a36f698",
+      "source_image": "libnavi_api.so",
+      "source_sha256": {"1.82": "a7692f0fa0e7e3dfb3cd90c69a7e9120204ab2c9b55ae3eea9b22e6425b6fbc3", "1.85": "fefee7cc5b3a1e4d1ebed3248cb554c9ff434f1667d5e571d12b030aafe5d89e"},
+      "replacement": "ub_hook_send_moni_attr",
+      "original_pointer": "ub_original_send_moni_attr",
+      "prototype": "int fn(void)",
+      "note": "PSDEC_MOC_SendMoniAttr 0x2a36f698: sends the monitor attribute queue 0x2a3b01ac (count 0x2a3a9abe, at most 0x20) through _MOC_SetMonitorAttributes (with the TTS pause when MODEL_AREA_REAL is P and an attribute is 0xb..0x15 or 0xd4), clears it, returns 0 or 0x201. Callers: PSDEC_MOC_Moni_Tv_System (full queue), dcs_startup 0x2a34a20c, dcs_dd_change_NPAL 0x2a34baf4. Prologue push.w {r4-r11,lr}."
+    },
+    {
+      "target": "0x2a374ba8",
+      "source_image": "libnavi_api.so",
+      "source_sha256": {"1.82": "a7692f0fa0e7e3dfb3cd90c69a7e9120204ab2c9b55ae3eea9b22e6425b6fbc3", "1.85": "fefee7cc5b3a1e4d1ebed3248cb554c9ff434f1667d5e571d12b030aafe5d89e"},
+      "replacement": "ub_hook_player_close",
+      "original_pointer": "ub_original_player_close",
+      "prototype": "int fn(void)",
+      "note": "DVD_Player_Close (exported): ends navigation (dvd_nv_end); called by apl_meda_dvdv's PlayStop 0x239c0 between DVD_Disc_Close and DVD_Core_Exit. Prologue push {r3-r7,lr}; movs r7,#1."
+    }
+  ],
+  "bindings": [
+    {"symbol": "ub_navi_moni_queue", "value": "0x2a3b01ac", "note": "PSDEC_MOC monitor attribute queue, {id, value} u16 pairs (0x2a36f998 writes, 0x2a36f698 sends, 0x2a36f660 clears)."},
+    {"symbol": "ub_navi_moni_count", "value": "0x2a3a9abe", "note": "s16 length of that queue (ldrh; sxth in 0x2a36f698)."},
+    {"symbol": "ub_navi_stream_kind", "value": "0x2a3b0230", "note": "u8 stream kind PSDEC_MOC_Set_AVDEV 0x2a36e364 binds once per process (0xc, 0xe, 0xf, 0x15), read by PSDEC_MOC_SendStrAttr 0x2a36e2e0 with ldrb."},
+    {"symbol": "ub_navi_decoder", "value": "0x2a3ab661", "note": "s8 decoder number set by DCV_Init 0x2a353724 (param 4), read by 0x2a36e2e0 with ldrsb and checked by 0x2a349d04 (0..2)."}
+  ],
+  "variants": [
+    {
+      "firmware": "1.85",
+      "sha256": "9942a855ebec8d85a12353f27d25b8bc8d7b29ac24bb86442c2544282e0b072e",
+      "hooks": {
+        "ub_hook_send_moni_attr": "0x2a36f698",
+        "ub_hook_player_close": "0x2a374ba8"
+      },
+      "bindings": {
+        "ub_navi_moni_queue": "0x2a3b01ac",
+        "ub_navi_moni_count": "0x2a3a9abe",
+        "ub_navi_stream_kind": "0x2a3b0230",
+        "ub_navi_decoder": "0x2a3ab661"
+      },
+      "note": "libnavi_api.so 1.85 differs from 1.82 only in .dynamic (prelink data): .text, .rodata, .data.rel.ro, .got and .data are byte-identical at the same addresses."
+    }
+  ],
+  "lifecycle": "One apl_meda_dvdv process per disc launch; the unit lives as long as the process. Before main; never stopped."
+}

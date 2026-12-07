@@ -1,0 +1,7 @@
+# generated/* are build outputs, committed (build.py --helper builds engage from them). A merge never mixes
+# or picks them: when both sides changed one, git keeps our bytes without conflict markers and leaves it
+# unmerged; python source/genmerge.py regen rebuilds them from the merged sources (genmerge.py, map 6.1).
+generated/** merge=binary
+# Not build.py outputs: made by hand with their script (it needs the player's fonts), never rebuilt by regen.
+generated/ui/room_png.h ub-made-by=tools/ui/make_room_assets.py
+generated/ui/tiles_png.h ub-made-by=tools/ui/make_tiles.py

@@ -1,0 +1,24 @@
+{
+  "format": "ub820-patches-v1",
+  "program": "apl_bdv",
+  "firmware": "1.82",
+  "sha256": "0eed5038db1c678b14cf666752c1c02db6c884ec1229329b9867f4342544714d",
+  "delivery": "premain",
+  "note": "Every user-operation mask a Blu-ray carries reaches the engine through these five readers (stock 1.82 and 1.85, same code and addresses): the PlayList's and the PlayItem's UO_mask_table (their only readers, under BDROMC_inter_get_UOMask_of_AIPL, _of_Pitem and _of_Calculated), the mask of a new interactive-graphics page (bdrom_pce_sendNewPage_*), and the menu-call and title-search masks of a MovieObject and of a BD-J title's TerminalInfo. Choice unlock makes each reader produce zero: the engine, its key layer, the GUI and the Java side then see a disc without masks. Choice stock keeps the firmware's bytes.",
+  "sites": [
+    {"name": "pl_mask", "target": "0xe35ac", "expected": "116800205368", "choices": {"stock": "116800205368", "unlock": "002100200023"},
+     "note": "0xe357c: ldr r1,[r2]; movs r0,#0; ldr r3,[r2,#4] (AppInfoPlayList UO_mask_table, MPLS +0x30) -> movs r1,#0; movs r0,#0; movs r3,#0"},
+    {"name": "pi_mask", "target": "0xe46d6", "expected": "1a6800205b68", "choices": {"stock": "1a6800205b68", "unlock": "002200200023"},
+     "note": "0xe4678: ldr r2,[r3]; movs r0,#0; ldr r3,[r3,#4] (PlayItem UO_mask_table, item +0x16) -> movs r2,#0; movs r0,#0; movs r3,#0"},
+    {"name": "page_mask", "target": "0xb2f3c", "expected": "66f9df07", "choices": {"stock": "66f9df07", "unlock": "c0ef1000"},
+     "note": "0xb2efc: vld1.64 {d16},[r6:64] (the new page's UO mask, stored to the PBUC context +0x70) -> vmov.i32 d16,#0, as the function's other branch stores"},
+    {"name": "mobj_masks", "target": "0xd88d8", "expected": "6cf3410e67f3820e", "choices": {"stock": "6cf3410e67f3820e", "unlock": "6ff3420eaff30080"},
+     "note": "0xd8870: bfi lr,ip,#1,#1; bfi lr,r7,#2,#1 (menu_call_mask, title_search_mask into the flags byte) -> bfc lr,#1,#2; nop.w (resume_intention, bit 0, kept)"},
+    {"name": "bdjo_masks", "target": "0xd4afe", "expected": "c3f3c005c3f38004", "choices": {"stock": "c3f3c005c3f38004", "unlock": "4ff000054ff00004"},
+     "note": "0xd4a44: ubfx r5,r3,#3,#1; ubfx r4,r3,#2,#1 (TerminalInfo menu_call_mask +6, title_search_mask +7) -> mov.w r5,#0; mov.w r4,#0"}
+  ],
+  "variants": [
+    {"firmware": "1.85", "sha256": "07f150cf640cf63a91a25994197ae26fb91f755e38b8a8313ee9c00a9280899f",
+     "sites": {"pl_mask": "0xe35ac", "pi_mask": "0xe46d6", "page_mask": "0xb2f3c", "mobj_masks": "0xd88d8", "bdjo_masks": "0xd4afe"}}
+  ]
+}

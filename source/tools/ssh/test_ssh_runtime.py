@@ -401,7 +401,7 @@ def main(args):
 
             def helper_hash_missing_fails_closed():
                 # The helper hash vanishing after start must not reopen the
-                # firmware account's own password (F7); nor does any password work.
+                # firmware account's own password; nor does any password work.
                 pwhash = root / "tmp/.ub820_ssh/pwhash"
                 saved = pwhash.read_bytes()
                 pwhash.unlink()

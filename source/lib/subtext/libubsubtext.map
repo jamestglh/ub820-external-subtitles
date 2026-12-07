@@ -1,0 +1,5 @@
+/* libubsubtext exports exactly one symbol; everything else, FreeType included, is local. */
+UBSUBTEXT_1 {
+  global: ub_subtext_get_api;
+  local: *;
+};

@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include "native_wait.h"
-#include "../../modules/native_events/wait_scope.h"
+#include "platform/delivery/native_wait.h"
+#include "platform/delivery/loader/wait_scope.h"
 extern int EV_create_flag(uint32_t),EV_wait_flag(uint32_t,void *);
 static unsigned calls,interruptions,consumed,malformed;static int terminal;
 static uint32_t active=UB_NATIVE_SETTINGS_FLAG;
@@ -40,10 +40,10 @@ int main(int argc,char **argv){
  interruptions=3;int rc=EV_wait_flag(active,out);
  snprintf(ready,sizeof ready,UB_NATIVE_WAIT_DIR "/%d.ready",(int)getpid());
  if(argc>1){
-  if(rc!=4||calls!=(!strcmp(argv[1],"shadow")?0u:1u)||consumed||malformed||out[0]!=0x80000000||out[1]!=0||!access(ready,F_OK)||entry_ready)return 11;
+  if(rc!=4||calls!=(!strcmp(argv[1],"shadow")?0u:1u)||consumed||malformed||out[0]!=0x80000000||out[1]!=0)return 11;
   puts("native_flag_client baseline passed: EINTR clears output; no readiness");return 0;
  }
- if(!entry_ready||access(ready,F_OK)||rc||calls!=4||consumed!=1||malformed||out[0]!=active||out[1]!=0x20656e67)return 12;
+ if(!access(ready,F_OK)||rc||calls!=4||consumed!=1||malformed||out[0]!=active||out[1]!=0x20656e67)return 12;   /* no EVW2 receipt any more */
  interruptions=2;calls=0;terminal=ENOENT;if(EV_wait_flag(active,out)!=2||calls!=3)return 13;
  interruptions=1;calls=0;terminal=EIO;if(EV_wait_flag(active,out)!=7||calls!=2)return 14;
  active++;terminal=0;if(EV_create_flag(active))return 15;

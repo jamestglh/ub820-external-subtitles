@@ -1,0 +1,35 @@
+{
+  "format": 2,
+  "id": "native_events",
+  "order": 12,
+  "payloads": [
+    {
+      "name": "launch",
+      "sources": [
+        "platform/delivery/launcher/launch.c"
+      ],
+      "manifest": "hosts/medm/launch_hooks.json"
+    },
+    {
+      "name": "mgr_launch",
+      "sources": [
+        "platform/delivery/launcher/launch.c"
+      ],
+      "manifest": "hosts/mgr/mgr_launch_hooks.json",
+      "defines": [
+        "UB_NATIVE_MGR_LAUNCH"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "name": "premain",
+      "sources": [
+        "platform/delivery/loader/premain.c"
+      ],
+      "libraries": [
+        "dl"
+      ]
+    }
+  ]
+}

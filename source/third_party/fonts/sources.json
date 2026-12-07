@@ -1,0 +1,50 @@
+{
+  "_comment": "Fonts that come with UB820 Helper (Subtitle Configurator, 'Come with UB820 Helper'). Each is the upstream file unchanged (no subsetting: Liberation has a Reserved Font Name), TrueType glyf outlines, every Polish letter present. vendor_fonts.py downloads them from the pinned sources, checks every SHA-256 and places the fonts and their licences in USB-CONTENTS/sub/helper-fonts/ (copied to the stick) and the licences in source/licenses/. The family names, files and SHA-256 are compiled in from lib/subtext/include/ub_subtext_looks.h (UB_ST_BUNDLED_FONT_LIST); vendor_fonts.py --check keeps the two equal. Owner approval: 29.11.2026 (coordinator message).",
+  "fonts": [
+    {
+      "family": "bundled:NotoSans",
+      "name": "Noto Sans",
+      "version": "2.015",
+      "file": "NotoSans-Regular.ttf",
+      "bytes": 431364,
+      "sha256": "f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8",
+      "url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e785e59e4275d8f69cdb745a2c45a1d02fd50414/fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "OFL-NotoSans.txt",
+      "license_url": "https://raw.githubusercontent.com/notofonts/notofonts.github.io/e785e59e4275d8f69cdb745a2c45a1d02fd50414/fonts/LICENSE",
+      "license_sha256": "f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8",
+      "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/)"
+    },
+    {
+      "family": "bundled:LiberationSans",
+      "name": "Liberation Sans",
+      "version": "2.1.5",
+      "file": "LiberationSans-Regular.ttf",
+      "bytes": 410712,
+      "sha256": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8",
+      "archive": "liberation-fonts-ttf-2.1.5.tar.gz",
+      "archive_sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0",
+      "archive_member": "liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf",
+      "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+      "license": "SIL Open Font License 1.1 (Reserved Font Name Liberation; the font is shipped unmodified)",
+      "license_file": "OFL-LiberationSans.txt",
+      "license_member": "liberation-fonts-ttf-2.1.5/LICENSE",
+      "license_sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+      "copyright": "Digitized data copyright (c) 2010 Google Corporation; Copyright (c) 2012 Red Hat, Inc."
+    },
+    {
+      "family": "bundled:AtkinsonHyperlegible",
+      "name": "Atkinson Hyperlegible",
+      "version": "1.006",
+      "file": "AtkinsonHyperlegible-Regular.ttf",
+      "bytes": 54348,
+      "sha256": "7fb917c89019896d0b52ee84b7cbb3304c18cb90b19a62f5e32712bd23e97669",
+      "url": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf",
+      "license": "SIL Open Font License 1.1",
+      "license_file": "OFL-AtkinsonHyperlegible.txt",
+      "license_url": "https://raw.githubusercontent.com/google/fonts/5026800714d07231937d92eb4cceabf06e05d74e/ofl/atkinsonhyperlegible/OFL.txt",
+      "license_sha256": "f32d22b3908fcad2c86a74000614ec22e6a7f66ea7e867e616026a27aebdc143",
+      "copyright": "Copyright 2020 Braille Institute of America, Inc."
+    }
+  ]
+}

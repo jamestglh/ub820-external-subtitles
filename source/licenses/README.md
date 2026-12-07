@@ -13,3 +13,27 @@ The helper sources and generated payloads are included in this repository.
 Follow [the build instructions](../../CONTRIBUTING.md#building-the-helper) to
 rebuild and relink the helper with a modified compatible library. The normal
 helper build needs the ARM cross-development library, not just the host libc.
+
+# FreeType
+
+The subtitle engine library (`source/lib/subtext`, work in progress) will contain
+FreeType 2.13.3, used under the FreeType License (FTL); the text is in
+[FTL.TXT](FTL.TXT). Portions of this software are copyright (C) The FreeType
+Project (www.freetype.org). All rights reserved. The vendored sources and their
+verification are in `source/third_party/freetype/`.
+
+# Fonts that come with UB820 Helper
+
+The Subtitle Configurator offers three fonts that are copied to the USB stick with the
+helper (`USB-CONTENTS/sub/helper-fonts/`), each the unchanged upstream file, licensed
+under the SIL Open Font License 1.1. The licence texts are here and next to the fonts:
+
+| Font | Version | Licence | Source |
+|---|---|---|---|
+| Noto Sans (`NotoSans-Regular.ttf`) | 2.015 | [OFL-NotoSans.txt](OFL-NotoSans.txt), Copyright 2022 The Noto Project Authors | notofonts.github.io at a fixed commit |
+| Liberation Sans (`LiberationSans-Regular.ttf`) | 2.1.5 | [OFL-LiberationSans.txt](OFL-LiberationSans.txt), Reserved Font Name Liberation (shipped unmodified), Copyright (c) 2010 Google Corporation, (c) 2012 Red Hat, Inc. | liberation-fonts release 2.1.5 |
+| Atkinson Hyperlegible (`AtkinsonHyperlegible-Regular.ttf`) | 1.006 | [OFL-AtkinsonHyperlegible.txt](OFL-AtkinsonHyperlegible.txt), Copyright 2020 Braille Institute of America, Inc. | google/fonts at a fixed commit |
+
+The exact URLs and SHA-256 of every file are in `source/third_party/fonts/sources.json`;
+`source/third_party/fonts/vendor_fonts.py` downloads and verifies them (`--check` verifies the
+files in the repository).

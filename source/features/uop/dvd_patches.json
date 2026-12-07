@@ -1,0 +1,27 @@
+{
+  "format": "ub820-patches-v1",
+  "program": "apl_meda_dvdv",
+  "firmware": "1.82",
+  "sha256": "8ab24aac32c99775c2452d87cd5864b25f66e092cdebef3411100735df75835e",
+  "module": "/usr/dtvrec/lib/libnavi_api.so",
+  "module_sha256": "a7692f0fa0e7e3dfb3cd90c69a7e9120204ab2c9b55ae3eea9b22e6425b6fbc3",
+  "delivery": "premain",
+  "note": "libnavi_api.so (prelinked at 0x2a340000; the same code and addresses in 1.82 and 1.85): dvd_nv_uop_ctl_check (0x2a37c670, the one check behind every UOP_* call) refuses on the VOBU's and the PGC's UOP_CTL; PTT and time search refuse on the title's UOP1 and UOP0; DVD_Current_UOP_CTL reports the masks, and apl_meda_dvdv refuses keys from that report itself. Choice unlock drops the disc's masks from all four and keeps everything else: the cell access restriction (frame step and backward scan in restricted cells), the state checks, time search only in one-sequential titles.",
+  "sites": [
+    {"name": "vobu_gate", "target": "0x2a37c692", "expected": "12d0", "choices": {"stock": "12d0", "unlock": "12e0"},
+     "note": "beq over the refusal after tst of the VOBU UOP_CTL (NV pack +0x35) -> b"},
+    {"name": "pgc_gate", "target": "0x2a37c6ce", "expected": "e1d1", "choices": {"stock": "e1d1", "unlock": "00bf"},
+     "note": "bne to the refusal after tst of the PGC UOP_CTL -> nop: on to the cell access restriction (tst.w r4,#0x30000 sets the flags again)"},
+    {"name": "ptt_uop", "target": "0x2a37cbd0", "expected": "9b07", "choices": {"stock": "9b07", "unlock": "0023"},
+     "note": "0x2a37cb5c (PTT search): lsls r3,r3,#0x1e of the title's playback type (UOP1 into N) -> movs r3,#0 (N clear: bmi to the refusal never taken; r3 dead)"},
+    {"name": "time_uop", "target": "0x2a37ce78", "expected": "13f00101", "choices": {"stock": "13f00101", "unlock": "002100bf"},
+     "note": "0x2a37cdc4 (time search): ands r1,r3,#1 (UOP0) -> movs r1,#0; nop (Z set: bne to the refusal never taken; r1 = 0 as for a title without UOP0)"},
+    {"name": "report", "target": "0x2a37031e", "expected": "3343", "choices": {"stock": "3343", "unlock": "00bf"},
+     "note": "DVD_Current_UOP_CTL: orrs r3,r6 (VOBU | PGC into the reported mask) -> nop: only the cell restriction bits are reported"}
+  ],
+  "variants": [
+    {"firmware": "1.85", "sha256": "9942a855ebec8d85a12353f27d25b8bc8d7b29ac24bb86442c2544282e0b072e",
+     "module_sha256": "fefee7cc5b3a1e4d1ebed3248cb554c9ff434f1667d5e571d12b030aafe5d89e",
+     "sites": {"vobu_gate": "0x2a37c692", "pgc_gate": "0x2a37c6ce", "ptt_uop": "0x2a37cbd0", "time_uop": "0x2a37ce78", "report": "0x2a37031e"}}
+  ]
+}

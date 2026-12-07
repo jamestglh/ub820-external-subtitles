@@ -1,0 +1,85 @@
+{
+ "title": "the mutation runner's own test (job mutation_runner_test): one mutant per verdict on sha256_test, one through a job group, fixed timeouts so the baseline runs beside the mutants",
+ "timeout_s": 120,
+ "mutants": [
+  {
+   "name": "caught",
+   "what": "a wrong initial hash word",
+   "job": "sha256_test",
+   "expect": "caught",
+   "edits": [
+    {
+     "file": "platform/os/sha256.h",
+     "old": "v[8]={0x6a09e667,",
+     "new": "v[8]={0x6a09e668,"
+    }
+   ]
+  },
+  {
+   "name": "hang",
+   "what": "init never returns (a tiny busy loop; cut at 3 s)",
+   "job": "sha256_test",
+   "expect": "hang",
+   "edits": [
+    {
+     "file": "platform/os/sha256.h",
+     "old": "static inline void ub_sha256_init(struct ub_sha256 *s){",
+     "new": "static inline void ub_sha256_init(struct ub_sha256 *s){for(;;){}"
+    }
+   ],
+   "timeout_s": 3
+  },
+  {
+   "name": "survive",
+   "what": "a change without effect",
+   "job": "sha256_test",
+   "expect": "survived",
+   "edits": [
+    {
+     "file": "platform/os/sha256.h",
+     "old": "{return x>>n|x<<(32-n);}",
+     "new": "{return (x>>n)|(x<<(32-n));}"
+    }
+   ]
+  },
+  {
+   "name": "nobuild",
+   "what": "a syntax error",
+   "job": "sha256_test",
+   "expect": "not built",
+   "edits": [
+    {
+     "file": "platform/os/sha256.h",
+     "old": "{return x>>n|x<<(32-n);}",
+     "new": "{retur x>>n|x<<(32-n);}"
+    }
+   ]
+  },
+  {
+   "name": "notrun",
+   "what": "the job is gone from the mutant's suite: its run runs no job, which proves nothing (NOT RUN, never caught)",
+   "job": "sha256_test",
+   "expect": "not run",
+   "edits": [
+    {
+     "file": "tests/run_tests.py",
+     "old": "('sha256_test',['tests/platform/os/sha256_test.c'],{}),",
+     "new": "('sha256_gone',['tests/platform/os/sha256_test.c'],{}),"
+    }
+   ]
+  },
+  {
+   "name": "group",
+   "what": "a wrong initial hash word, through a group (every member selected, the first failure ends the run)",
+   "job": "mutation_selftest_pair",
+   "expect": "caught",
+   "edits": [
+    {
+     "file": "platform/os/sha256.h",
+     "old": "v[8]={0x6a09e667,",
+     "new": "v[8]={0x6a09e668,"
+    }
+   ]
+  }
+ ]
+}
