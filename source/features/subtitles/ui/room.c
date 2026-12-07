@@ -105,16 +105,15 @@ static const char *const ro_edges[]={"None","Classic edge","Smooth edge","Edge a
 #define RO_EDGES 7u
 /* The player's fonts (ub_subtext_looks.h) and, from the font index, the stick's. */
 #define RO_FONT_ENTRY(family,file,name) {family,name,file},
-/* all four cover every Polish letter (checked in the firmware 1.82 files' cmap) */
 static const struct { const char *family,*name,*file; } ro_rom_fonts[UB_ST_ROM_FONTS]={UB_ST_ROM_FONT_LIST(RO_FONT_ENTRY)};
 #undef RO_FONT_ENTRY
-/* the fonts that come with Helper (pinned in ub_subtext_looks.h; all cover Polish) */
+/* the fonts that come with Helper (pinned in ub_subtext_looks.h) */
 #define RO_BUNDLED_ENTRY(family,file,name,sha) {family,name,file},
 static const struct { const char *family,*name,*file; } ro_bundled_fonts[UB_ST_BUNDLED_FONTS]={UB_ST_BUNDLED_FONT_LIST(RO_BUNDLED_ENTRY)};
 #undef RO_BUNDLED_ENTRY
 #define RO_FIRST_USER (UB_ST_ROM_FONTS+UB_ST_BUNDLED_FONTS)
 #define RO_USER_FONTS 16u
-struct ro_font { char family[RM_FAMILY_MAX],name[64],file[64],reason[64]; unsigned char ok,polish; };
+struct ro_font { char family[RM_FAMILY_MAX],name[64],file[64],reason[64]; unsigned char ok; };
 
 /* Every widget of the room, cleared as one when the panel goes. */
 struct ro_widgets {
@@ -522,7 +521,7 @@ static uint32_t ro_doc_hash(const struct rm_doc *d){
  return h==0?1u:h==RO_HASH_UNWRITABLE?RO_HASH_UNWRITABLE-1u:h;
 }
 /* The font index the helper keeps for the stick's fonts (one per line, tab-separated:
- * family, name, file, polish 0|1, ok 0|1, reason). Absent: no font service yet. */
+ * family, name, file, ok 0|1, reason). Absent: no font service yet. */
 /* a file that exists (open and close: the menu payload already imports both) */
 static int ro_exists(const char *path){int fd=open(path,O_RDONLY|O_CLOEXEC);if(fd>=0)close(fd);return fd>=0;}
 /* Helper's fonts in place (the helper copies them after it starts, so asked again later) */
@@ -1152,7 +1151,7 @@ static Widget ro_popup_window(int x,int y,int w,int h,const char *fixed_style){
 #define RO_POP_W (RO_W-RO_BOX_X+6-8)
 #define RO_POP_TOP 42
 #define RO_POP_H (RO_H_FULL-RO_FOOT_H-4-RO_POP_TOP)
-/* Fonts: the player's, then the stick's (from the font index); C9: two lines of facts. */
+/* Fonts: the player's, then the stick's (from the font index); C9: the focused font's file. */
 static void ro_popup_font(void){
  static const char *const sections[3]={"Built into the player","Come with UB820 Helper","On your USB stick (sub/fonts)"};
  Widget f;unsigned i,n=0,line,first,sel_line=0,cnt=0,kind[RO_USER_FONTS+16],idx[RO_USER_FONTS+16];char name[64],facts[160];const char *title;
@@ -1177,12 +1176,12 @@ static void ro_popup_font(void){
   }
  }
  if(cnt>8){void *adj=gtk_adjustment_new((float)first,0.0f,(float)cnt,1.0f,8.0f,8.0f);Widget sb=adj?CTK_vscrollbar_new(adj):0;if(sb){rw_put(f,sb,"ub820_room_pop_scroll_ScrA_18",350,10,10,220);rs.w.pw[n++]=sb;}}
- /* C9: two lines of facts; a Helper font not on the stick says where it belongs */
- if(rs.pop_sel<UB_ST_ROM_FONTS)snprintf(facts,sizeof facts,"%s\nPolish: yes",strrchr(ro_rom_fonts[rs.pop_sel].file,'/')+1);
+ /* C9: the font's file; a Helper font not on the stick says where it belongs */
+ if(rs.pop_sel<UB_ST_ROM_FONTS)snprintf(facts,sizeof facts,"%s",strrchr(ro_rom_fonts[rs.pop_sel].file,'/')+1);
  else if(rs.pop_sel<RO_FIRST_USER){unsigned k=rs.pop_sel-UB_ST_ROM_FONTS;
-  if(rs.bundled>>k&1u)snprintf(facts,sizeof facts,"%s\nPolish: yes",ro_bundled_fonts[k].file);
+  if(rs.bundled>>k&1u)snprintf(facts,sizeof facts,"%s",ro_bundled_fonts[k].file);
   else snprintf(facts,sizeof facts,"Not on the stick:\n" UB_ST_BUNDLED_FONT_DIR "/%s",ro_bundled_fonts[k].file);}
- else{const struct ro_font *u=&rs.fonts[rs.pop_sel-RO_FIRST_USER];snprintf(facts,sizeof facts,"%s\nPolish: %s",u->file,u->polish?"yes":"no");}
+ else snprintf(facts,sizeof facts,"%s",rs.fonts[rs.pop_sel-RO_FIRST_USER].file);
  title=ro_font_name(ro_font_family(rs.pop_sel));
  rs.w.pw[n]=rw_label(f,"ub820_room_pop_finfo_t_SLBL_A_18",376,10,250,26,0.0f);rw_text(rs.w.pw[n++],title);
  rs.w.pw[n]=rw_label(f,"ub820_room_pop_finfo_SLBL_A_16",376,40,250,48,0.0f);if(rs.w.pw[n])gtk_misc_set_alignment(cast(rs.w.pw[n],gtk_misc_get_type()),0.0f,0.0f);

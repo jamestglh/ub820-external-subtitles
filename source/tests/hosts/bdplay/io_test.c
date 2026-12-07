@@ -55,6 +55,7 @@ static char reading[8][UB_PATH_BYTES];static unsigned cursor[8];
 static unsigned opendirs,sh_ok,sh_busy;
 static int fail_code;static unsigned fail_at,fail_times,readdirs;
 static unsigned replug_at_open;
+static int exit_at_readdir;   /* G7b: the process exit's E1 (the gate closes) during this listing's first folder read */
 static char logbuf[16384];
 static char gate_dir[UB_PATH_BYTES];static int gate_held,gate_entered;static pthread_cond_t gate_cv=PTHREAD_COND_INITIALIZER;
 static void logf_(const char *tag,const char *s){
@@ -64,7 +65,7 @@ static void lg(const char *tag,const char *s){pthread_mutex_lock(&fk);logf_(tag,
 static void add(const char *p){assert(tree_n<TREE_MAX);snprintf(tree[tree_n++],UB_PATH_BYTES,"%s",p);}
 static void world_clear(void){
  pthread_mutex_lock(&fk);
- tree_n=0;opendirs=sh_ok=sh_busy=0;fail_code=0;fail_at=fail_times=readdirs=0;replug_at_open=0;logbuf[0]=0;gate_dir[0]=0;gate_held=gate_entered=0;
+ tree_n=0;opendirs=sh_ok=sh_busy=0;fail_code=0;fail_at=fail_times=readdirs=0;replug_at_open=0;exit_at_readdir=0;logbuf[0]=0;gate_dir[0]=0;gate_held=gate_entered=0;
  for(unsigned i=0;i<8;i++)reading[i][0]=0;
  pthread_mutex_unlock(&fk);
  picker_disk(0);picker_media_rc=0;
@@ -97,6 +98,7 @@ int UFS_ReadDir(uint32_t handle,void *record,void **result){
  /* LT21: the folder named by gate_dir holds its first read until the test lets it go */
  if(gate_dir[0]&&!strcmp(dir,gate_dir)&&!gate_entered){gate_entered=1;pthread_cond_broadcast(&gate_cv);while(gate_held)pthread_cond_wait(&gate_cv,&fk);}
  if(fail_code&&k>=fail_at&&k<fail_at+fail_times){pthread_mutex_unlock(&fk);return fail_code;}
+ if(exit_at_readdir){exit_at_readdir=0;ub_bd_ufs_close_gate();}
  while(cursor[handle-1]<tree_n){
   char name[UB_PATH_BYTES];int folder=child(tree[cursor[handle-1]++],dir,n,name);
   if(!folder)continue;
@@ -812,13 +814,33 @@ static void io_d5(unsigned *cases){
  (*cases)++;
 }
 
+/* ---- G7b: the process exit (SessionEnd(0) closes the libufs gate) while a listing's folder is being read ---- */
+/* the slice's next read is refused (UB_BD_UFS_EXITING, no restart), its folder still closed (a release is always
+ * admitted), nothing left open; the result says nothing about the stick: STALE "Playback changed", not the K1
+ * bracket's "USB stick changed" (pick_publish's closing check) */
+static uint32_t g7b_now(void){return 0;}
+static void g7b(unsigned *cases){
+ uint32_t id;struct ub_sub_state st;struct ub_bd_ufs_counts c;
+ setup();add("/mnt/usb/sub/");add("/mnt/usb/sub/a.srt");add("/mnt/usb/sub/b.srt");add("/mnt/usb/sub/c.srt");
+ ub_test_io_mode(IO_STEPPED);
+ id=req_send(UB_SUB_Q_LIST,"/mnt/usb/sub");
+ pthread_mutex_lock(&fk);exit_at_readdir=1;pthread_mutex_unlock(&fk);
+ run_steps();
+ ub_test_refresh(&st);assert(ub_receipt_find(&st,id)!=0);
+ assert(ub_bd_ufs_closing()&&opendirs==1&&readdirs==1&&sh_ok==1);           /* one folder read, then refused; no restart */
+ assert(strstr(logbuf,"C/mnt/usb/sub;")!=0);                                /* its folder closed */
+ assert(!ub_bd_ufs_quiesce(g7b_now,0,&c)&&!c.inflight&&!c.files&&!c.dirs);  /* nothing in flight, nothing open */
+ assert(st.cat_result==UB_STALE&&!strcmp(st.cat_message,"Playback changed; refresh the menu"));
+ (*cases)++;
+}
+
 int main(void){
  unsigned cases=0;
  picker_world();
  lt21_threaded(&cases);lt21_lock_wait(&cases);
  io4(&cases);io5(&cases);io6(&cases);io9(&cases);io10(&cases);
- io1(&cases);io2(&cases);io3(&cases);io4b(&cases);io7(&cases);io8(&cases);io_d5(&cases);
+ io1(&cases);io2(&cases);io3(&cases);io4b(&cases);io7(&cases);io8(&cases);io_d5(&cases);g7b(&cases);
  ub_test_reset();
- printf("io_test passed: %u cases; LT21 (a probe waits one slice, also in a lock wait; no hold between slices), IO4 (the header with its answer), IO5 (supersede, cancel, the cell), IO6 (START's deadline), IO9 (bootstrap), IO10 (per-slice hold and bracket)\n",cases);
+ printf("io_test passed: %u cases; LT21 (a probe waits one slice, also in a lock wait; no hold between slices), IO4 (the header with its answer), IO5 (supersede, cancel, the cell), IO6 (START's deadline), IO9 (bootstrap), IO10 (per-slice hold and bracket), G7b (a listing at the process exit: refused, closed, STALE)\n",cases);
  return 0;
 }

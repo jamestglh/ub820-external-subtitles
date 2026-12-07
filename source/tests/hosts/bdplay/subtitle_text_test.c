@@ -903,6 +903,37 @@ static void room_test(void) {
  media_ms = -1;
  cases++;
 }
+/* A look saved while the cue of now is not on screen (the room's preview over it, the viewer's Off) shows on that
+ * cue as soon as it comes back, not from the next cue: the cue's slot went back to READY, and the restyle treats a
+ * READY slot that already covers now as due now, as the shown one. Playing: the room, then Off; paused: the room. */
+static void restyle_hidden_cue_case(void) {
+ static const char yellow[] = "# the room's look\npreset = yellow\n";
+ int pass;
+ for (pass = 0; pass < 3; pass++) {
+  reset_all(); bind_api(); handoff(UB_TEXT_OWN, 1); playdat(-8, 0, 1);
+  style_take(0, 122, -8);
+  CHECK(ub_hook_open("/mnt/usb/sub/sub.srt") == 0 && text_on());
+  CHECK(ub_hook_set_display(0) == 0);
+  media_ms = 0; media_paused = 0; run(1100);                   /* cue 1 (1.0-2.5 s) on screen, Classic */
+  ref_look = 0; reference((int64_t)media_ms * 90, 0, 255);
+  CHECK(nonzero(ref) > 1000 && !memcmp(screen, ref, 1920u * 1080u * 4u));
+  if (pass == 2) media_paused = 1;
+  if (pass == 1) { CHECK(ub_hook_set_display(1) == 0); run(100); CHECK(!nonzero(screen)); }   /* the viewer's Off */
+  else { room_pv(3, 1, 4, 0, 1, 0, UB_SUB_ROOM_NO_POSITION, 0); run(200); CHECK(ub_text_room.active); }   /* the room's black plate */
+  style_take(yellow, 122, -8); run(100);                        /* saved meanwhile: the new generation handed */
+  if (pass == 1) CHECK(ub_hook_set_display(0) == 0); else room_off();   /* the cue comes back */
+  run(60);
+  CHECK(media_ms < 2500 && !ub_text_room.active);               /* still cue 1 */
+  ref_look = yellow; reference((int64_t)media_ms * 90, 0, 255);
+  CHECK(nonzero(ref) > 1000 && !memcmp(screen, ref, 1920u * 1080u * 4u));
+  CHECK(hook_close() == 0);
+  media_paused = 0;
+ }
+ room_off();
+ ref_look = 0;
+ media_ms = -1;
+ cases++;
+}
 /* play_dat held by its owner (the player's srt thread reads it under the lock about once a
  * second): a switch made then must not lose settings */
 static int held_fd = -1;
@@ -2728,6 +2759,7 @@ int main(int argc, char **argv) {
  own_test();
  own_edges_test();
  room_test();
+ restyle_hidden_cue_case();
  sync_ms_test();
  handover_test();
  race_test();
@@ -2756,6 +2788,6 @@ int main(int argc, char **argv) {
  classic_height_test();
  CHECK(text_dir_others(0) == 0);  /* after every scenario's states, failures, re-reads and summaries */
  pr15_threads();                  /* last: its threads stay */
- printf("subtitle_text_test passed: %u scenarios; %s; shadow retired (handoff, start refused), D in ms (negative fractional, -5 min, +5 min clamped, new epochs, record seconds ignored once owned), own (native closed, exact pixels on 0x333, map ahead, partial Set_Attr records, Off/On, seek back, level, the facts without a status file, close), room (the STYLE pair and its generation incl. 32-bit ones, ROOM_ENGINE's facts, the controller's preview request with plate, bars and film cue, the picture recorded for ROOM_SHOWN, the request's number as its key, bundled font arriving, a look above 64 KiB refused, a stopped request's late picture not recorded, GREEN and its COMMIT scope), 60 Hz soak (glyphs warm after a restyle, a clear just before a cue merged, mapped through a gap), the output profile at 60 Hz (the player's HdrInfo 0 answers replayed through the observer: no restyle, redraw or drop on steady SDR; HDR10+ as PQ (8) restyles and redraws once, kept through a 0; DV (10) its own profile, DV to SDR (12) SDR), start clock (a cue that ended during the parse past, not dropped; a catch-up after the parse; an empty gap leaves the cold start to the first cue; the parse with no engine bound), readiness (cues, a valid file without cues, zero bytes, BOM bytes as text, a blank UTF-16 file, not subtitles, empty cues, over 4 MiB, unreadable, a window failure keeping ready, a new session and Stop clearing the receipt), held clear (a sample stall sends it, a pause before its submit keeps the cue, a delayed step past a missed cue, a restyle while held, a warm-up error, the 30 s idle deadline with a cue near, a 24p grid inherited), own edges (restyle at a boundary, a 200 ms stall with Draw repeating, pause before a committed boundary, paused 60 ms cue, second Open), handover (TEXT -> PGS -> TEXT -> PGS with play_dat stale and held), two threads (OPTIONS during PGS -> TEXT), failure (one retry, then recovery; size, library, unreadable file), CJK fallback (ZYXiHei mapped once, in place; ideographs drawn in Classic), encoding chooser per file (the record, applied with a new epoch, refused with the old text kept, overtaken, cancelled or overtaken mid re-read and a file changed in place: nothing installed, the controller's key, Not now, the choice again from memory and the stick's entry, the next file its own, gone, a parse failure reopened); through the one presenter and TEXT's source operations: own, own edges, room, 60 Hz soak and held clear with the same expectations, the handover (TEXT -> PGS -> TEXT -> PGS) and the two-thread switch with both sources bound in turn (each switch a new binding: the window kept and cleared once, nothing of the old session held), a slot finished for a retired session never READY, one published between an END's release and the retirement never drawn and freed by the next binding, a new session and a restart in place drawing only their own frames, the room's picture while Off and back to hidden, with no film clock its end and a new picture while Off (back to hidden), a refused preview commit while the next picture is not made (the presenter waits, nothing written) and while Off (never unmapped), no film answer to the presenter's no-clock prepare, the viewer's Set_DisplayMode inside Helper's RELOAD, inside Helper's display command and during a RELOAD's probe (the binding ends hidden), %u start/show/END cycles with the producer and the presenter on their own threads (%u slots published between an END's release and the retirement, held until the next binding)\n", cases, big_summary, (unsigned)PR15_CYCLES, pr15_held);
+ printf("subtitle_text_test passed: %u scenarios; %s; shadow retired (handoff, start refused), D in ms (negative fractional, -5 min, +5 min clamped, new epochs, record seconds ignored once owned), own (native closed, exact pixels on 0x333, map ahead, partial Set_Attr records, Off/On, seek back, level, the facts without a status file, close), room (the STYLE pair and its generation incl. 32-bit ones, ROOM_ENGINE's facts, the controller's preview request with plate, bars and film cue, the picture recorded for ROOM_SHOWN, the request's number as its key, bundled font arriving, a look above 64 KiB refused, a stopped request's late picture not recorded, GREEN and its COMMIT scope), a look saved while the cue of now is off screen (the room's preview, the viewer's Off; paused) shown on it when it comes back, 60 Hz soak (glyphs warm after a restyle, a clear just before a cue merged, mapped through a gap), the output profile at 60 Hz (the player's HdrInfo 0 answers replayed through the observer: no restyle, redraw or drop on steady SDR; HDR10+ as PQ (8) restyles and redraws once, kept through a 0; DV (10) its own profile, DV to SDR (12) SDR), start clock (a cue that ended during the parse past, not dropped; a catch-up after the parse; an empty gap leaves the cold start to the first cue; the parse with no engine bound), readiness (cues, a valid file without cues, zero bytes, BOM bytes as text, a blank UTF-16 file, not subtitles, empty cues, over 4 MiB, unreadable, a window failure keeping ready, a new session and Stop clearing the receipt), held clear (a sample stall sends it, a pause before its submit keeps the cue, a delayed step past a missed cue, a restyle while held, a warm-up error, the 30 s idle deadline with a cue near, a 24p grid inherited), own edges (restyle at a boundary, a 200 ms stall with Draw repeating, pause before a committed boundary, paused 60 ms cue, second Open), handover (TEXT -> PGS -> TEXT -> PGS with play_dat stale and held), two threads (OPTIONS during PGS -> TEXT), failure (one retry, then recovery; size, library, unreadable file), CJK fallback (ZYXiHei mapped once, in place; ideographs drawn in Classic), encoding chooser per file (the record, applied with a new epoch, refused with the old text kept, overtaken, cancelled or overtaken mid re-read and a file changed in place: nothing installed, the controller's key, Not now, the choice again from memory and the stick's entry, the next file its own, gone, a parse failure reopened); through the one presenter and TEXT's source operations: own, own edges, room, 60 Hz soak and held clear with the same expectations, the handover (TEXT -> PGS -> TEXT -> PGS) and the two-thread switch with both sources bound in turn (each switch a new binding: the window kept and cleared once, nothing of the old session held), a slot finished for a retired session never READY, one published between an END's release and the retirement never drawn and freed by the next binding, a new session and a restart in place drawing only their own frames, the room's picture while Off and back to hidden, with no film clock its end and a new picture while Off (back to hidden), a refused preview commit while the next picture is not made (the presenter waits, nothing written) and while Off (never unmapped), no film answer to the presenter's no-clock prepare, the viewer's Set_DisplayMode inside Helper's RELOAD, inside Helper's display command and during a RELOAD's probe (the binding ends hidden), %u start/show/END cycles with the producer and the presenter on their own threads (%u slots published between an END's release and the retirement, held until the next binding)\n", cases, big_summary, (unsigned)PR15_CYCLES, pr15_held);
  return 0;
 }

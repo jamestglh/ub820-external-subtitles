@@ -19,6 +19,7 @@
         "hosts/bdplay/controller.c",
         "hosts/bdplay/clock.c",
         "hosts/bdplay/io.c",
+        "hosts/bdplay/ufs_gate.c",
         "hosts/bdplay/playdat.c",
         "hosts/bdplay/present/host_rt.c",
         "hosts/bdplay/present/present.c",

@@ -34,6 +34,7 @@
 #pragma GCC visibility pop
 #include "hosts/bdplay/present/present.h"
 #include "hosts/bdplay/present/present_rt.h"
+#include "hosts/bdplay/ufs_gate.h"
 #include "platform/os/payload_thread.h"
 #include "platform/os/payload_time.h"
 #include "platform/os/precision_wake.h"
@@ -239,6 +240,7 @@ int ub_life_bootstrap(void) {
  if(atomic_read(&life.controller_started)!=2&&atomic_read(&life.io_started)==2){
   if(ub_precision_wake_fd(&lfs.open_wake)<0)ub_precision_wake_init(&lfs.open_wake);   /* before any Open waits */
   if(ub_precision_wake_fd(&lfs.end_wake)<0)ub_precision_wake_init(&lfs.end_wake);     /* ... and any ending */
+  ub_bd_ufs_wake_init();                                                                /* ... and the exit's drain */
 #ifndef UB_HOST_TEST
   if(!ub_payload_thread_start(&tid,ub_ctl_main,0))boot_mark(&life.controller_started,tid);
 #else
@@ -427,6 +429,8 @@ int ub_hook_session_end(int notify) {
  life_publish_locked();ev=life_ev_locked();
  life_unlock();
  ub_log_line("life","#%u SessionEnd(%d) enter gen %u",ev,notify,g);   /* before anything of the ending can stall */
+ /* the process exit (notify 0: stock _exit follows at once): no Helper libufs call starts from here */
+ if(!notify)ub_bd_ufs_close_gate();
  if(woke)ub_precision_wake_signal(&lfs.open_wake);
  /* the playback ends at the presenter before the original runs: every attach or visibility for it is
   * refused from here on, whatever the controller believed */
@@ -441,6 +445,15 @@ int ub_hook_session_end(int notify) {
  life_lock();need=!life.settled;life.settled=1;q=life.quiesce;confirmed=(int)life.end_ok;facts=life.end_facts;life_unlock();
  if(need){confirmed=pres_wait_end(q,deadline);facts=life_wait_admitted(g,e,deadline);}   /* else the nested Close waited
                                                                                           * (C2): its outcomes */
+ /* the process exit: Helper's libufs calls and handles drain before stock's _exit (ufs_gate.h), on their own
+  * budget; the line before the exit line, which stays the last one while ENDING */
+ if(!notify){
+  struct ub_bd_ufs_counts c;uint32_t w0=life_ms();
+  if(!ub_bd_ufs_quiesce(life_ms,w0+UB_LIFE_USB_EXIT_WAIT_MS,&c))
+   ub_log_line("life","#%u USB released at exit in %u ms (calls 0, files 0, dirs 0)",life_ev(),(unsigned)(life_ms()-w0));
+  else ub_log_line("life","#%u USB not released at exit after %u ms (calls %u, files %u, dirs %u, close failures %u)",life_ev(),
+                   (unsigned)(life_ms()-w0),(unsigned)c.inflight,(unsigned)c.files,(unsigned)c.dirs,(unsigned)c.close_failed);
+ }
  /* before IDLE: the next Open's admission cannot come first */
  ub_log_line("life","#%u SessionEnd exit in %u ms (END %s, facts %s)",life_ev(),(unsigned)(life_ms()-entered),
              confirmed?"confirmed":"not confirmed",life_facts_name[facts<=LIFE_FACTS_NONE?facts:LIFE_FACTS_NONE]);
@@ -471,6 +484,7 @@ void ub_hrt_test_reset(void) UB_BD_LOCAL;
  * The stock addresses the test bound stay. */
 void ub_test_reset(void) {
  ub_io_test_reset();   /* first: its thread joined, so no completion runs the tests' pump during the resets */
+ ub_bd_ufs_test_reset();
  if(lfs.open_wake.fd>=0)close(lfs.open_wake.fd);
  if(lfs.end_wake.fd>=0)close(lfs.end_wake.fd);
  life=(struct ub_life_ctx){0};lfs=(struct ub_life_start){PTHREAD_MUTEX_INITIALIZER,{-1,0},PTHREAD_MUTEX_INITIALIZER,{-1,0}};

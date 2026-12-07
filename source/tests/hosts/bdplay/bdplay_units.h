@@ -8,6 +8,7 @@
 #include "hosts/bdplay/controller.c"
 #include "hosts/bdplay/clock.c"
 #include "hosts/bdplay/io.c"
+#include "hosts/bdplay/ufs_gate.c"
 #include "hosts/bdplay/playdat.c"
 #include "hosts/bdplay/present/host_rt.c"
 #include "features/subtitles/engines/engines.c"

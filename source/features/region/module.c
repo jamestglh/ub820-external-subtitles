@@ -379,7 +379,7 @@ static int loaded_as(const char *path,const struct ub_stat *now,char sha[65]){
  return 0;
 }
 static unsigned char *load(const char *path,size_t *size){
- struct ub_stat st;unsigned char *b;int fd=open(path,O_RDONLY),k=-1;size_t got=0;ssize_t n;
+ struct ub_stat st;unsigned char *b;int fd=open(path,O_RDONLY|O_CLOEXEC),k=-1;size_t got=0;ssize_t n;
  if(fd<0)return 0;
  if(ub_fstat(fd,&st)||st.size<=0||st.size>DISC_FILE_LIMIT){close(fd);return 0;}
  if(strlen(path)<sizeof loaded[0].path){
@@ -389,7 +389,8 @@ static unsigned char *load(const char *path,size_t *size){
   strcpy(loaded[k].path,path);loaded[k].st=st;loaded[k].sha[0]=0;loaded[k].st.ino^=~0ull;   /* invalid until read */
  }
  b=malloc((size_t)st.size);if(!b){close(fd);return 0;}
- while(got<(size_t)st.size&&(n=read(fd,b+got,(size_t)st.size-got))>0)got+=(size_t)n;
+ /* a signal during the read is not the end of the file */
+ while(got<(size_t)st.size){n=read(fd,b+got,(size_t)st.size-got);if(n<0&&errno==EINTR)continue;if(n<=0)break;got+=(size_t)n;}
  close(fd);if(got!=(size_t)st.size){free(b);return 0;}
  if(k>=0){ub_hash_bytes(b,got,loaded[k].sha);loaded[k].st=st;}   /* the content this decision is made from */
  *size=got;return b;

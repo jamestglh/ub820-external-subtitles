@@ -3,8 +3,8 @@
 Your own subtitles and extra settings for the **Panasonic DP-UB820** Blu-ray player. Helper runs from a USB stick,
 lives in the player's memory and leaves its firmware untouched: unplug the player and it is stock again.
 
-[Download 0.4](https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4)
-· [What's new in 0.4](https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4)
+[Download 0.4.1](https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4.1)
+· [What's new in 0.4.1](https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4.1)
 · [Set it up](#set-it-up)
 · [Questions](#questions-and-fixes)
 
@@ -36,7 +36,7 @@ lives in the player's memory and leaves its firmware untouched: unplug the playe
 | --- | --- |
 | **Player** | Panasonic DP-UB820 or DP-UB824. The DP-UB420, DP-UB424 and DP-UB9000 are not supported. |
 | **Firmware** | 1.82 or 1.85. Firmware 1.84 is not supported: update the player to 1.85 first. |
-| **USB stick** | Formatted as **FAT32**, in the **front** USB port. Use one Helper stick at a time. |
+| **USB stick** | Formatted as **FAT32**. Use one Helper stick at a time. |
 
 Helper is tested on firmware 1.82; 1.85 should work too. Reports from 1.85 owners are welcome.
 
@@ -47,7 +47,7 @@ Newer revision "A" players have not been tried yet.
 1. Extract the release ZIP to the root of the USB stick, so that `LOADER.MKV` sits next to the `sub` folder.
 2. Copy your subtitle files anywhere on the stick. Folders are fine.
 3. Start from a fresh power-up. If Quick Start is on, unplug the player for a few seconds first.
-4. Put the stick in the front USB port, open **USB > Video** and play `LOADER.MKV`. The player says the file
+4. Put the stick in the player, open **USB > Video** and play `LOADER.MKV`. The player says the file
    cannot be played: that is expected. Close the message.
 5. Play a disc and press **INTERNET** on the remote. The subtitle list opens.
 
@@ -191,8 +191,8 @@ and the page says so.
 ## Questions and fixes
 
 **Helper does not start.** Start from a fresh power-up: unplug the player for a few seconds, then play
-`LOADER.MKV` from **USB > Video**. Check that the stick is FAT32, in the front port, and that `LOADER.MKV` is next
-to the `sub` folder.
+`LOADER.MKV` from **USB > Video**. Check that the stick is FAT32 and that `LOADER.MKV` is next to the `sub`
+folder.
 
 **My file is not in the list.** Helper lists `.srt`, `.sup` and `.txt` files with subtitles, up to 64 entries per
 folder.

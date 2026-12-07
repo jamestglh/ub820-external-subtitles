@@ -640,6 +640,13 @@ static void ub_pgs_session_end(struct ub_pgs_session *s) {
   for (i = 0; i < 5; i++) free(mem[i]);
  }
 }
+/* A session that could not begin holds no file: both handles closed (a no-op when not open), so a failed
+ * session keeps no libufs handle while the thread waits for the next start. */
+static int ub_pgs_begin_failed(struct ub_pgs_session *s, int why) {
+ ub_pgs_file_close(&s->scan_f);
+ ub_pgs_file_close(&s->play_f);
+ return why;
+}
 /* 0 (UB_ENGINE_FAIL_NONE): the file is open, starts with a PGS segment header
  * (or is empty: a valid file without subtitles) and the session's memory is
  * there; else why not (UB_ENGINE_FAIL_*, sub_sync.h). */
@@ -657,19 +664,19 @@ static int ub_pgs_session_begin(struct ub_pgs_session *s, uint32_t gen, const ch
  s->canvas = malloc((size_t)PGS_MAX_WIDTH * PGS_MAX_HEIGHT);
  s->arena = malloc(UB_PGS_ARENA);
  s->reader = malloc(sizeof *s->reader);
- if (!s->canvas || !s->arena || !s->reader) { ub_pgs_log("not enough memory for PGS (6.2 MB)"); return UB_ENGINE_FAIL_MEMORY; }
+ if (!s->canvas || !s->arena || !s->reader) { ub_pgs_log("not enough memory for PGS (6.2 MB)"); return ub_pgs_begin_failed(s, UB_ENGINE_FAIL_MEMORY); }
  if (pgs_decoder_init(&s->dec, s->canvas, (size_t)PGS_MAX_WIDTH * PGS_MAX_HEIGHT, PGS_MAX_WIDTH,
-                      s->arena, UB_PGS_ARENA, 0) != PGS_OK) return UB_ENGINE_FAIL_MEMORY;
- if (!ub_pgs_pf || !ub_pgs_pf->ufs_open || !ub_pgs_pf->ufs_read || !ub_pgs_pf->ufs_close) { ub_pgs_log("no file calls"); return UB_ENGINE_FAIL_LIBRARY; }
+                      s->arena, UB_PGS_ARENA, 0) != PGS_OK) return ub_pgs_begin_failed(s, UB_ENGINE_FAIL_MEMORY);
+ if (!ub_pgs_pf || !ub_pgs_pf->ufs_open || !ub_pgs_pf->ufs_read || !ub_pgs_pf->ufs_close) { ub_pgs_log("no file calls"); return ub_pgs_begin_failed(s, UB_ENGINE_FAIL_LIBRARY); }
  if (ub_pgs_file_open(&s->scan_f, path) || ub_pgs_file_open(&s->play_f, path)) {
   ub_pgs_log("cannot open %s", path);
-  return !s->scan_f.cache || (s->scan_f.open && !s->play_f.cache) ? UB_ENGINE_FAIL_MEMORY : UB_ENGINE_FAIL_FILE;
+  return ub_pgs_begin_failed(s, !s->scan_f.cache || (s->scan_f.open && !s->play_f.cache) ? UB_ENGINE_FAIL_MEMORY : UB_ENGINE_FAIL_FILE);
  }
  /* every display set starts with "PG"; a file that does not is not PGS (the
   * scanner would skip through all of it and index nothing) */
  got = ub_pgs_file_read(&s->scan_f, 0, magic, 2);
- if (got < 0) { ub_pgs_log("cannot read %s", path); return UB_ENGINE_FAIL_FILE; }
- if (got && (got != 2 || magic[0] != 'P' || magic[1] != 'G')) { ub_pgs_log("%s: no PGS segment header at 0", path); return UB_ENGINE_FAIL_PARSE; }
+ if (got < 0) { ub_pgs_log("cannot read %s", path); return ub_pgs_begin_failed(s, UB_ENGINE_FAIL_FILE); }
+ if (got && (got != 2 || magic[0] != 'P' || magic[1] != 'G')) { ub_pgs_log("%s: no PGS segment header at 0", path); return ub_pgs_begin_failed(s, UB_ENGINE_FAIL_PARSE); }
  pgs_scan_init(&s->scanner, 0);
  if (!got) {   /* a zero-byte file: known before the index, which ends at once (no second read) */
   struct pgs_index_entry none;
