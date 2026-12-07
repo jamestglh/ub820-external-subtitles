@@ -411,7 +411,9 @@ int main(void){
  key(KEY_OK);assert(rm_get(&ro_m.doc,RM_SCOPE_BASE,RMK_TEXT_COLOR,0,0)==0xF2EEE0&&!strcmp(text_of(rs.w.adj_boxl[RA_COLOUR]),"Warm white"));checks++;
  /* Font: the player's fonts; a bold face is bold */
  key(KEY_UP);key(KEY_UP);key(KEY_UP);key(KEY_UP);assert(rs.adj_sel==RA_FONT);key(KEY_OK);assert(rs.popup==RP_FONT&&rs.pop_sel==2);   /* Nimbus Sans */
- key(KEY_UP);p=pv();assert(strstr(p,"font.family = rom:F015T-Bold"));key(KEY_OK);
+ key(KEY_UP);p=pv();assert(strstr(p,"font.family = rom:F015T-Bold"));
+ {unsigned k;for(k=0;k<48;k++)assert(!rs.w.pw[k]||!strstr(text_of(rs.w.pw[k]),"Polish"));}   /* a player font's facts: no language line */
+ key(KEY_OK);
  assert(rm_get(&ro_m.doc,RM_SCOPE_BASE,RMK_WEIGHT,0,0)==700&&!strcmp(text_of(rs.w.adj_boxl[RA_FONT]),"Player font Bold"));checks++;
  /* the fonts that come with Helper: offered once the helper has put them in place */
  key(KEY_OK);assert(rs.popup==RP_FONT&&rs.pop_sel==1&&rs.bundled==0);
@@ -421,7 +423,8 @@ int main(void){
  {char path[400];snprintf(path,sizeof path,"%sAtkinsonHyperlegible-Regular.ttf",d_font);put(path,"in place");}
  tick(1);assert(rs.bundled==4u);
  key(KEY_OK);key(KEY_DOWN);key(KEY_DOWN);key(KEY_DOWN);assert(rs.pop_sel==UB_ST_ROM_FONTS+2);   /* F015T Bold, Nimbus, Letter Gothic, Atkinson (Noto, Liberation not in place) */
- {unsigned k,seen=0;for(k=0;k<48;k++)if(rs.w.pw[k]&&strstr(text_of(rs.w.pw[k]),"AtkinsonHyperlegible-Regular.ttf\nPolish: yes"))seen=1;assert(seen);}
+ /* the font's facts: its file name only (no language line) */
+ {unsigned k,seen=0,lang=0;for(k=0;k<48;k++)if(rs.w.pw[k]){if(!strcmp(text_of(rs.w.pw[k]),"AtkinsonHyperlegible-Regular.ttf"))seen=1;if(strstr(text_of(rs.w.pw[k]),"Polish"))lang=1;}assert(seen&&!lang);}
  p=pv();assert(strstr(p,"font.family = bundled:AtkinsonHyperlegible"));   /* the look already draws with ft213 */
  key(KEY_OK);assert(!strcmp(text_of(rs.w.adj_boxl[RA_FONT]),"Atkinson Hyperlegible")&&rm_get(&ro_m.doc,RM_SCOPE_BASE,RMK_WEIGHT,0,0)==400);checks++;
  /* a font only the styled rasterizer has: picked over a look that names the player's, the

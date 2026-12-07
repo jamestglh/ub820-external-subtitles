@@ -18,7 +18,18 @@ static pid_t test_getppid(void){return fake_reaper?1:getppid();}
 struct ub_dir;
 static const char *isolated_proc_next(struct ub_dir *d);
 #define ub_dir_next isolated_proc_next
+/* A signal during a read: the module's next eintr_left reads fail with EINTR, each one noting whether its
+ * descriptor is close-on-exec (eintr_cloexec); every other read is the real one. */
+#include <fcntl.h>
+#include <errno.h>
+static int eintr_left,eintr_cloexec=-1;
+static ssize_t eintr_read(int fd,void *b,size_t n){
+ if(eintr_left>0){eintr_left--;eintr_cloexec=(fcntl(fd,F_GETFD)&FD_CLOEXEC)!=0;errno=EINTR;return -1;}
+ return read(fd,b,n);
+}
+#define read(fd,b,n) eintr_read(fd,b,n)
 #include "features/region/module.c"
+#undef read
 #undef ub_dir_next
 #undef getppid
 extern const char *ub_dir_next(struct ub_dir *d);
@@ -462,6 +473,18 @@ static void test_disabled_native_events(void){
  bd_launch_part=saved_part;bd_launch_ready=bd_launch_armed=bd_launch_failed=0;
 }
 
+/* A disc file whose read a signal interrupts (EINTR, twice) is still read whole: a short read there left the disc
+ * seen but never analysed, with no decision until the next insertion. Its descriptor is close-on-exec. */
+static void test_disc_read_eintr(void){
+ static const unsigned char data[]="MOBJ0200 a disc file read through two interruptions";
+ char path[256];size_t n=0;unsigned char *b;
+ snprintf(path,sizeof path,"%s/eintr.bdmv",UB_TEST_DIR);put(path,data,sizeof data);
+ eintr_left=2;eintr_cloexec=-1;
+ b=load(path,&n);
+ CHECK(eintr_left==0&&eintr_cloexec==1);
+ CHECK(b&&n==sizeof data&&!memcmp(b,data,n));
+ free(b);eintr_left=0;unlink(path);
+}
 int main(void){
  char root[]=UB_TEST_DIR "/bd",dvd[]=UB_TEST_DIR "/dvd",path[512];struct disc_state ds;memset(&ds,0,sizeof ds);
  unsigned char idx[94]={0},mobj[50+4+48]={0},ifo[0x30]={0};
@@ -622,6 +645,7 @@ int main(void){
  test_disc_root_lines();
  test_setting_results();
  test_disabled_native_events();
+ test_disc_read_eintr();
  watcher_stop_wait();
  printf("%s (%d failures)\n",failures?"region_test FAILED":"region_test passed",failures);
  return failures!=0;

@@ -70,9 +70,11 @@ static int seek_mode;           /* 0 right, 1 refuses, 2 reports success but lan
 static unsigned ufs_opens, ufs_closes, ufs_seeks, ufs_inits, open_handles;
 static void add_file(const char *path, const uint8_t *data, size_t n) { CHECK(nfiles < sizeof files / sizeof files[0]); files[nfiles++] = (struct fake_file){path, data, n}; }
 static int f_init(void) { ufs_inits++; return 0; }
+static unsigned f_open_fail_nth;   /* G7c: the nth open from now on fails (1 = the next) */
 static int f_open(const char *path, uint32_t flags, uint32_t mode, uint32_t *h) {
  unsigned i, k;
  (void)flags; (void)mode;
+ if (f_open_fail_nth && !--f_open_fail_nth) return -2;
  for (i = 0; i < nfiles; i++)
   if (!strcmp(files[i].path, path)) {
    for (k = 1; k < 16; k++) if (!handles[k].used) { handles[k].used = 1; handles[k].file = i; handles[k].pos = 0; *h = k; ufs_opens++; open_handles++; return 0; }
@@ -2451,6 +2453,28 @@ static unsigned reshow_replay(void) {
  sim_on = 0; ub_pgs_now_hook = 0; ub_pgs_sleep_hook = 0;
  return n;
 }
+/* G7c: a session that cannot begin holds no file (pgs_mode.h ub_pgs_session_begin's error exits): play_f's open
+ * refused after scan_f opened, the first read failing, a file that is not PGS; each leaves open_handles as before,
+ * so a failed session keeps no libufs handle while the decode thread waits */
+static void g7c_begin_failures(void) {
+ struct ub_pgs_session s;
+ const struct ub_pgs_platform *was = ub_pgs_pf;
+ unsigned before;
+ ub_pgs_pf = &fake_platform;
+ memset(&s, 0, sizeof s); before = open_handles;
+ f_open_fail_nth = 2;   /* scan_f opens, play_f does not */
+ CHECK(ub_pgs_session_begin(&s, 1, "/mnt/usb/sub/movie.sup") == UB_ENGINE_FAIL_FILE && open_handles == before && !s.scan_f.open && !s.play_f.open);
+ f_open_fail_nth = 0; ub_pgs_session_end(&s);
+ memset(&s, 0, sizeof s);
+ f_read_once_path = "/mnt/usb/sub/movie.sup"; f_read_once_n = 1;   /* every read fails */
+ CHECK(ub_pgs_session_begin(&s, 1, "/mnt/usb/sub/movie.sup") == UB_ENGINE_FAIL_FILE && open_handles == before);
+ f_read_once_path = 0; f_read_once_n = 0; ub_pgs_session_end(&s);
+ memset(&s, 0, sizeof s);
+ CHECK(ub_pgs_session_begin(&s, 1, "/mnt/usb/sub/garbage.sup") == UB_ENGINE_FAIL_PARSE && open_handles == before);
+ ub_pgs_session_end(&s);
+ ub_pgs_pf = was;
+}
+
 int main(void) {
  picker_world();
  struct ub_api a = {0};
@@ -3051,8 +3075,9 @@ int main(void) {
  }
  cases++;
  sol7_publication_test(); cases++;
+ g7c_begin_failures(); cases++;
  unlink(play_path); unlink(lock_path); unlink(log_path); unlink(UB_SUB_SELECTION_FILE); rmdir(dir);
  pr16_threads();                 /* last: its threads stay */
- printf("subtitle_pgs_test passed: %u cases; SRT<->SUP switch, schedule, seeks, palette update, sync, display, level, scaling, hooks, bad seek, release\n", cases);
+ printf("subtitle_pgs_test passed: %u cases; SRT<->SUP switch, schedule, seeks, palette update, sync, display, level, scaling, hooks, bad seek, release, G7c (a session that cannot begin holds no file)\n", cases);
  return 0;
 }

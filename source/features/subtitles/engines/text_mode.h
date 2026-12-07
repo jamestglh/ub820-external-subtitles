@@ -1419,7 +1419,11 @@ static int ub_text_prepare_link(int64_t t, int64_t planned, uint32_t epoch, uint
  return 0;
 }
 /* Style changed: the shown link first, then the waiting ones by their start,
- * each only if its restyle still fits before its deadline. */
+ * each only if its restyle still fits before its deadline. A waiting link that
+ * already covers now is the cue of now off screen (the room's preview over it,
+ * the viewer's Off): restyled as the shown one, so it comes back in the new look
+ * (its deadline passed with its start; skipped, the old look would show until
+ * the next cue). */
 static void ub_text_restyle(uint32_t epoch, uint32_t style_gen, int64_t now_sub, int playing, int32_t sync_ms) {
  int done[UB_TS_SLOTS] = {0};
  for (;;) {
@@ -1435,7 +1439,7 @@ static void ub_text_restyle(uint32_t epoch, uint32_t style_gen, int64_t now_sub,
   done[best] = 1;
   {
    const struct ub_ts_slot *s = &ub_text_q.slot[best];
-   if (playing && ub_ts_state(s) != UB_TS_SHOWN) {
+   if (playing && ub_ts_state(s) != UB_TS_SHOWN && s->link.start > now_sub) {
     int64_t due_us;
     pthread_mutex_lock(&ub_text_ctl.lock);
     ub_text_clk_locked();

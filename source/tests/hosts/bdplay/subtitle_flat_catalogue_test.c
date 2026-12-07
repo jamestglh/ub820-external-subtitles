@@ -62,10 +62,12 @@ static int fake_read(uint32_t handle,void *buf,uint64_t n,uint64_t *got){
  if(l>n)l=(size_t)n;
  memcpy(buf,c?c:"",l);*got=l;return 0;
 }
+/* the stock signature, under the gate */
+static int fake_open4(const char *path,uint32_t a,uint32_t b,uint32_t *handle){(void)a;(void)b;return fake_open(path,handle);}
 static int fake_close(uint32_t handle){files_open--;return bad_close&&strstr(tree[handle-1000],bad_close)?bad_rc:0;}
 static void clear(void){tree_n=0;max_open=open_dirs=opened=fonts_opened=0;fail_open=fail_root=0;memset(content,0,sizeof content);files_open=file_opens=file_open_in_dir=0;
  bad_open=bad_read=bad_close=0;bad_rc=-1;init_rc=0;
- io_test_file.init=fake_init;io_test_file.open=fake_open;io_test_file.read=fake_read;io_test_file.close=fake_close;}
+ ub_bd_ufs_test_file.init=fake_init;ub_bd_ufs_test_file.open=fake_open4;ub_bd_ufs_test_file.read=fake_read;ub_bd_ufs_test_file.close=fake_close;}
 static void add_text(const char *path,const char *text){add(path);content[tree_n-1]=text;}
 static int has(const struct ub_catalogue *l,const char *path){for(uint32_t i=0;i<l->count;i++)if(!strcmp(l->items[i].path,path))return 1;return 0;}
 static int request(unsigned op,const char *path,unsigned seq){

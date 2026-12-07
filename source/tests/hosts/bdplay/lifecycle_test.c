@@ -695,10 +695,84 @@ static void lt_adm(void) {
  ub_life_test_clock = 0;
 }
 
+/* ---- the process exit and the libufs gate (ufs_gate.h) ---------------------------------------------------- */
+/* LX1 + G7a: SessionEnd(0) with a Helper file handle open whose close is inside libufs (held): the gate closed at
+ * E1 (seen in the original, E2), the hook waits after E3 with no lock held, while the record is ENDING and before
+ * its exit line, and returns only after the close returned; the USB line, then the exit line */
+static struct gate g_close = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0};
+static uint32_t lx_h; static volatile int lx_closed, lx_closing_e2, lx_waits, lx_unlocked, lx_ending, lx_before_exit;
+static pthread_t lx_t;
+static int lx_open(const char *p, uint32_t a, uint32_t b, uint32_t *h) { (void)p; (void)a; (void)b; *h = 77; return 0; }
+static int lx_close(uint32_t h) { CHECK(h == 77); gate_hold(&g_close); return 0; }
+static void *lx_closer(void *p) {
+ (void)p;
+ while (!ub_bd_ufs_closing()) sched_yield();   /* the engine's close comes after the ending (ctl_settle) */
+ CHECK(ub_bd_ufs_close(lx_h) == 0); __atomic_store_n(&lx_closed, 1, __ATOMIC_RELEASE);
+ return 0;
+}
+static void lx_seam(int where) { if (where == 3) lx_closing_e2 = ub_bd_ufs_closing(); }
+/* the gate's wait: it waits only while the close is in libufs; the checks, then the close let go and joined */
+static void lx_sleep(uint32_t left) {
+ (void)left;
+ if (lx_waits++) return;
+ gate_wait_at(&g_close);
+ if (!pthread_mutex_trylock(&lfs.lock)) { lx_unlocked = 1; lx_ending = life.state == UB_LIFE_ENDING; pthread_mutex_unlock(&lfs.lock); }
+ lx_before_exit = seen_at(" SessionEnd exit") < 0;
+ CHECK(!lx_closed);
+ gate_release(&g_close); CHECK(!pthread_join(lx_t, 0));
+}
+static void lx1(void) {
+ int u, x;
+ setup(); gate_reset(&g_close); seen_reset();
+ lx_closed = lx_closing_e2 = lx_waits = lx_unlocked = lx_ending = lx_before_exit = 0;
+ ub_bd_ufs_test_file.open = lx_open; ub_bd_ufs_test_file.close = lx_close; ub_bd_ufs_test_set_sleep(lx_sleep);
+ CHECK(ub_bd_ufs_open("/mnt/usb/sub/film.sup", 0, 0, &lx_h) == 0 && !ub_bd_ufs_closing());
+ ub_life_test_seam = lx_seam;
+ CHECK(!pthread_create(&lx_t, 0, lx_closer, 0));
+ CHECK(ub_hook_session_end(0) == 0);
+ ub_life_test_seam = 0; ub_log_test_stall = 0;
+ CHECK(lx_closing_e2 && lx_waits >= 1 && lx_closed && lx_unlocked && lx_ending && lx_before_exit);
+ CHECK(view().state == UB_LIFE_IDLE);
+ u = seen_at(" USB released at exit in "); x = seen_at(" SessionEnd exit in ");
+ CHECK(u >= 0 && x > u && seen_count(" USB released at exit") == 1 && seen_count(" USB not released") == 0);
+ CHECK(strstr(seen_lines[u].line, "(calls 0, files 0, dirs 0)") && seen_lines[u].state == UB_LIFE_ENDING && seen_ev_in_order());
+}
+/* LX2: SessionEnd(1) (no exit) leaves the gate open: the next playback's file calls are admitted */
+static void lx2(void) {
+ uint32_t h = 0;
+ setup(); ub_bd_ufs_test_file.open = lx_open;
+ CHECK(ub_hook_session_end(1) == 0 && !ub_bd_ufs_closing());
+ CHECK(ub_bd_ufs_open("/mnt/usb/sub/film.sup", 0, 0, &h) == 0 && h == 77 && ub_bd_ufs_close(h) == 0);
+}
+/* G7d: a natural Open's probe that libufs refuses because the process exit closed the gate during it: the
+ * refusal is no evidence about the file: no reason recorded, no re-probe, no start; the candidate ends with the
+ * playback (ctl_settle) */
+static void g7d_probe(const char *p) {
+ uint32_t h = 0;
+ probe_held(p);
+ fe.probe_rc = ub_bd_ufs_open(p, 0, 0, &h) == UB_BD_UFS_EXITING ? -2 : 0;   /* the probe's open, as pgs_mode.h's */
+}
+static void g7d(void) {
+ struct open_call o;
+ setup(); gate_reset(&g_probe); fe.on_probe = g7d_probe; ub_bd_ufs_test_file.open = lx_open; seen_reset();
+ ctl_thread_start();
+ open_start(&o, "/mnt/usb/sub/sub.srt"); gate_wait_at(&g_probe);
+ running_v = 0; CHECK(ub_hook_session_end(0) == 0 && ub_bd_ufs_closing());
+ gate_release(&g_probe);
+ CHECK(open_join(&o) == 3);
+ CHECK(ctl_until(settled_now));
+ ctl_thread_stop();
+ ub_test_tick();   /* the io result published after the controller's last threaded pass is taken now */
+ ub_log_test_stall = 0;
+ CHECK(fe.probes == 1 && fe.probe_rc == -2 && fe.starts == 0 && !eng_now());
+ CHECK(bd.refuse_why == 0 && seen_count("probing") == 0);
+}
+
 static const struct { const char *name; void (*fn)(void); } cases[] = {
  {"LT1", lt1}, {"LT1b", lt1b}, {"clock-session", lt_clock_session}, {"LT2", lt2}, {"LT3", lt3}, {"LT3b", lt3b}, {"LT4", lt4}, {"LT5", lt5}, {"LT6", lt6}, {"LT7", lt7}, {"LT8", lt8}, {"LT9", lt9},
  {"LT10", lt10}, {"LT11", lt11}, {"LT12", lt12}, {"LT13", lt13}, {"LT13b", lt13b}, {"LT7b", lt7b}, {"LT7c", lt7c}, {"LT14", lt14}, {"LT14b", lt14b}, {"LT14c", lt14c},
  {"LT26", lt26}, {"LT27", lt27}, {"LOG1", lt_log1}, {"LOG2", lt_log2}, {"T4", lt_t4}, {"ADM", lt_adm},
+ {"LX1", lx1}, {"LX2", lx2}, {"G7d", g7d},
 };
 #define NCASES (sizeof cases / sizeof cases[0])
 int main(int argc, char **argv) {
@@ -713,7 +787,7 @@ int main(int argc, char **argv) {
  for (i = 2 * NCASES - 1; i > 0; i--) { unsigned j = (unsigned)rand() % (i + 1), t = order[i]; order[i] = order[j]; order[j] = t; }
  for (i = 0; i < 2 * NCASES; i++) { current = cases[order[i]].name; if (getenv("LT_TRACE")) fprintf(stderr, "%s\n", current); cases[order[i]].fn(); }
  current = "end"; setup();
- printf("lifecycle_test passed: %u cases twice in a shuffled order (seed %u); LT1-LT14c (LT1b, LT3b, LT7b, LT7c), LT26, LT27, LOG1, LOG2, T4, ADM over the fake stock "
+ printf("lifecycle_test passed: %u cases twice in a shuffled order (seed %u); LT1-LT14c (LT1b, LT3b, LT7b, LT7c), LT26, LT27, LOG1, LOG2, T4, ADM, LX1 (G7a), LX2, G7d over the fake stock "
         "(F1 SessionEnd's wait and nested Close, F3/F4 the Open thread and its mark)\n", (unsigned)NCASES, seed);
  return 0;
 }

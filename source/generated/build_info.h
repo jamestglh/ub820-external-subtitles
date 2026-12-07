@@ -2,6 +2,6 @@
 #ifndef UB_BUILD_INFO_H
 #define UB_BUILD_INFO_H
 #include "generated/bus_build_id.h"
-#define UB_HELPER_VERSION "0.4"
+#define UB_HELPER_VERSION "0.4.1"
 #define UB_BUILD_ID UB_BUS_BUILD_ID
 #endif

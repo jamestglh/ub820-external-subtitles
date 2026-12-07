@@ -180,7 +180,7 @@ def build(name,sources,defines):
  if name=='store_abi_check':flags+=' -Wconversion -Wno-sign-conversion'   # as the store contract checks its codecs
  if name=='launch_flags_test':flags+=' -Wl,--wrap=ub_bus_done'   # every DONE checked against launch.cfg when it is given
  # stock ESL_Open reads 0x400 bytes of every path the controller hands it
- if name in ('pgs_asan_test','subtitle_pgs_asan_test','plan_test','image_test','premain_helper_test','text_sched_test','bus_header_golden_test','bus_header_validator_test','key_route_check','schema_check','presenter_check','lifecycle_check','store_abi_check','system_wire_check','style_wire_check','bdplay_wire_check','subtitle_wire_check','helper_model_test','presenter_test','davex_rt_test','bdplay_seams_test','lifecycle_test','io_test','policy_test','engage_bus_test','events_test','log_lines_test','log_snapshot_test','live_edit_test','pal_moc_test','pal_gate_test','dvd_pal_test','dvd_pal_private_test','uop_test'):flags+=' -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
+ if name in ('pgs_asan_test','subtitle_pgs_asan_test','plan_test','image_test','premain_helper_test','text_sched_test','bus_header_golden_test','bus_header_validator_test','key_route_check','schema_check','presenter_check','lifecycle_check','store_abi_check','system_wire_check','style_wire_check','bdplay_wire_check','subtitle_wire_check','helper_model_test','presenter_test','davex_rt_test','bdplay_seams_test','lifecycle_test','io_test','ufs_gate_test','policy_test','engage_bus_test','events_test','log_lines_test','log_snapshot_test','live_edit_test','pal_moc_test','pal_gate_test','dvd_pal_test','dvd_pal_private_test','uop_test'):flags+=' -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
  inc=INCLUDE
  defs=' '.join(f"'-D{k}=\"{v}\"'" if isinstance(v,str) else f"-D{k}={v}" for k,v in defines.items())
  return sh(cc_link('gcc',f'{flags} {inc} {defs}',[linux(ROOT/s) for s in sources],f'{TMP}/{name}',flags))
@@ -371,6 +371,7 @@ THREADED={'presenter_test':(['tests/hosts/bdplay/presenter_test.c'],('tsan','arm
           'bdplay_seams_test':(['tests/hosts/bdplay/bdplay_seams_test.c',*ENGINE_ALL],('arm',),None),
           'lifecycle_test':(['tests/hosts/bdplay/lifecycle_test.c',*ENGINE_REST],('tsan','arm'),None),
           'io_test':(['tests/hosts/bdplay/io_test.c',*ENGINE_REST],('tsan','arm'),None),
+          'ufs_gate_test':(['tests/hosts/bdplay/ufs_gate_test.c','platform/log/line.c'],('tsan','arm'),None),
           'hint_test':(['tests/hosts/bdplay/hint_test.c',*ENGINE_REST,'platform/bus/dirs.c'],('tsan',),None),
           'seqlock_test':(['tests/platform/os/seqlock_test.c'],('tsan','arm'),None),
           'davex_rt_test':(['tests/hosts/bdplay/davex_rt_test.c'],('tsan','arm'),None),
@@ -796,6 +797,26 @@ def suite_jobs():
   print(f'bdplay_payload_sources passed ({len(ENGINE_UNITS)} through bdplay_units.h, {len(ENGINE_REST)} linked)' if good else
         'bdplay_payload_sources FAILED'+chr(10)+f'  payload "engine": {want}'+chr(10)+f'  units {ENGINE_UNITS}, linked {ENGINE_REST}')
   return good
+ def bdplay_ufs_imports():
+  # the engine payload reaches libufs only through hosts/bdplay/ufs_gate.c: each source compiled alone for ARM with
+  # the payload's flags, then nm -u of every object; UFS_* may be undefined in ufs_gate.o alone. The two
+  # negative controls (a direct call, one spelled through a macro) must be reported, or the check proves nothing
+  srcs=list(ENGINE_ALL);fix=['tests/hosts/bdplay/ufs_imports/direct.c','tests/hosts/bdplay/ufs_imports/macro.c']
+  flags=' '.join(shlex.quote(f) for f in ['-fPIC','-fno-stack-protector',*B.CFLAGS])
+  d=f'{TMP}/ufs_imports'
+  cmd=f'rm -rf {d} && mkdir -p {d} && '+' && '.join(f'arm-linux-gnueabihf-gcc {flags} {INCLUDE} -c {shlex.quote(linux(ROOT/x))} -o {d}/{i}.o && '
+       f'echo "@@{x}" && arm-linux-gnueabihf-nm -u {d}/{i}.o' for i,x in enumerate(srcs+fix))
+  rc,out=sh(cmd)
+  if rc:print('bdplay_ufs_imports FAILED (build)'+chr(10)+out[-3000:]);return False
+  users={};cur=None
+  for line in out.splitlines():
+   if line.startswith('@@'):cur=line[2:];continue
+   m=re.search(r'^U (UFS_\w+)$',line.strip())
+   if cur and m:users.setdefault(cur,set()).add(m.group(1))
+  inside=sorted(u for u in users if u in srcs);ok=inside==['hosts/bdplay/ufs_gate.c'] and all(f in users for f in fix)
+  print(f'bdplay_ufs_imports passed: {len(srcs)} engine objects, UFS_* undefined only in ufs_gate.o ({len(users[inside[0]])} symbols); both negative controls reported' if ok else
+        'bdplay_ufs_imports FAILED: UFS_* undefined in '+', '.join(f'{u} ({sorted(v)})' for u,v in sorted(users.items())))
+  return ok
  def live_edit_model():
   # The live-edit owner's rules as an exhaustive model (pure Python): the code before the owner
   # fails, each mutant is caught by its invariant, each twin holds
@@ -928,6 +949,7 @@ def suite_jobs():
   ('admission_test',['tests/hosts/bdplay/admission_test.c',*ENGINE_REST],{}),
   ('lifecycle_test',['tests/hosts/bdplay/lifecycle_test.c',*ENGINE_REST],{}),
   ('io_test',['tests/hosts/bdplay/io_test.c',*ENGINE_REST],{}),
+  ('ufs_gate_test',['tests/hosts/bdplay/ufs_gate_test.c','platform/log/line.c'],{}),
   ('hint_test',['tests/hosts/bdplay/hint_test.c',*ENGINE_REST,'platform/bus/dirs.c'],{'UB_BUS_ROOT':TMP+'/hint-bus'}),
   # the controller's facts and sync save against engage faked in a process of its own (R5, E1, CP_ENC)
   ('controller_commit_test',['tests/hosts/bdplay/controller_commit_test.c',*ENGINE_REST,'platform/bus/dirs.c'],{'UB_BUS_ROOT':TMP+'/commit-bus'}),
@@ -1061,7 +1083,7 @@ def suite_jobs():
   r=subprocess.run([sys.executable,str(ROOT/'third_party'/'fonts'/'vendor_fonts.py'),'--check'],capture_output=True,text=True);print(r.stdout.strip() or r.stderr.strip());return not r.returncode
  return [('genmerge_test',genmerge_check),('runner_verdict_test',runner_verdict),('hook_codegen_test',hook_codegen),*[(n,lambda n=n,s=s,d=d:unit(n,s,d)) for n,s,d in tests],('lang_test',lang),
          ('elf_alignment_arm',elf_arm_check),('plan_arm',plan_arm_check),*[(n+'_headers',lambda n=n:contract_headers_check(n)) for n in CONTRACT_HEADERS],('premain_loader_test',premain_loader),('uop_emulation_test',uop_emulation),('pgs',pgs_check),
-         ('text_arm',text_arm_check),('model_arm',model_arm_check),('subtext_lib',subtext_lib),('subtext_fw',subtext_fw),('subtitle_text',subtitle_text),('helper_fonts',fonts),('system_values',system_values),('sys_check',sys_check),('linux44_guard',linux44_guard),('boundaries',boundaries),('bus_build_id_test',bus_build_id),('build_info_test',build_info),('seqlock_gate_test',seqlock_gate),('live_edit_model_test',live_edit_model),('admission_model_test',admission_model),('style_save_model_check',style_save_model),('state_owner_test',state_owner),('bdplay_payload_sources',bdplay_payload_sources),('mutation_runner_test',mutation_runner),*[(t[:-len('_test')]+('_tsan_test' if m=='tsan' else '_arm'),lambda t=t,m=m:threaded_check(t,m)) for t in THREADED for m in THREADED[t][1]],
+         ('text_arm',text_arm_check),('model_arm',model_arm_check),('subtext_lib',subtext_lib),('subtext_fw',subtext_fw),('subtitle_text',subtitle_text),('helper_fonts',fonts),('system_values',system_values),('sys_check',sys_check),('linux44_guard',linux44_guard),('boundaries',boundaries),('bus_build_id_test',bus_build_id),('build_info_test',build_info),('seqlock_gate_test',seqlock_gate),('live_edit_model_test',live_edit_model),('admission_model_test',admission_model),('style_save_model_check',style_save_model),('state_owner_test',state_owner),('bdplay_payload_sources',bdplay_payload_sources),('bdplay_ufs_imports',bdplay_ufs_imports),('mutation_runner_test',mutation_runner),*[(t[:-len('_test')]+('_tsan_test' if m=='tsan' else '_arm'),lambda t=t,m=m:threaded_check(t,m)) for t in THREADED for m in THREADED[t][1]],
          *bus_jobs.jobs(sys.modules[__name__]),*mgr_jobs.jobs(sys.modules[__name__]),*dispsrv_jobs.jobs(sys.modules[__name__]),*store_jobs.jobs(sys.modules[__name__])]
 
 def select_jobs(jobs,only):

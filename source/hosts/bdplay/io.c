@@ -1,7 +1,7 @@
 /* The io thread of apl_meda_bdplay with Helper: the engines' file
  * probes and the stick's listings through the
  * firmware's own libufs, off the controller's thread. One thread, ub_io_main, started by the composition root
- * (lifecycle.c) before the controller. It calls only libufs, the engines' probe(), the sysfs identity, flock
+ * (lifecycle.c) before the controller. It calls only libufs (through ufs_gate.h), the engines' probe(), the sysfs identity, flock
  * on the store's lock file, its own wake, io_q_lock and ub_ctl_wake(); never life_lock, hook_q_lock, an engine
  * control lock, the presenter, the bus or controller state. A stock libufs call can block it on slow media,
  * never with a lock of ours held, and the store's lock is never held between two slices.
@@ -22,31 +22,12 @@
 #include "platform/store/ident.h"
 #include "lib/subtext/include/ub_subtext_sniff.h"
 #include "lib/subtext/include/ub_subtext_looks.h"   /* UB_ST_BUNDLED_FONT_DIR */
-extern int UFS_OpenDir(const char *, uint32_t *);
-/* stock 1.82/1.85: entry >= 288 B; *result = entry, or NULL at the end; on an error
- * *result is not written */
-extern int UFS_ReadDir(uint32_t, void *, void **);
-extern int UFS_CloseDir(uint32_t);
-extern int UFS_GetMediaInfo(const char *, void *);
-/* a .txt's first bytes, read as the engines' probes read a file on this thread (UFS_Init, open, read, close; the
- * signatures apl_meda_bdplay 1.82/1.85 uses) */
-#ifndef UB_HOST_TEST
-extern int UFS_Init(void);
-extern int UFS_Open(const char *, uint32_t, uint32_t, uint32_t *);
-extern int UFS_Read(uint32_t, void *, uint64_t, uint64_t *);
-extern int UFS_Close(uint32_t);
-static int io_file_init(void){return UFS_Init();}
-static int io_file_open(const char *p,uint32_t *h){return UFS_Open(p,0,0,h);}
-static int io_file_read(uint32_t h,void *b,uint64_t n,uint64_t *got){return UFS_Read(h,b,n,got);}
-static int io_file_close(uint32_t h){return UFS_Close(h);}
-#else
-/* host tests: the file calls a test gives (none: no file opens, so no .txt is listed) */
-static struct { int (*init)(void); int (*open)(const char *,uint32_t *); int (*read)(uint32_t,void *,uint64_t,uint64_t *); int (*close)(uint32_t); } io_test_file;
-static int io_file_init(void){return io_test_file.init?io_test_file.init():0;}
-static int io_file_open(const char *p,uint32_t *h){return io_test_file.open?io_test_file.open(p,h):-1;}
-static int io_file_read(uint32_t h,void *b,uint64_t n,uint64_t *got){*got=0;return io_test_file.read?io_test_file.read(h,b,n,got):-1;}
-static int io_file_close(uint32_t h){return io_test_file.close?io_test_file.close(h):0;}
-#endif
+#include "hosts/bdplay/ufs_gate.h"   /* every libufs call of this thread goes through the gate */
+/* a .txt's first bytes, read as the engines' probes read a file on this thread (init, open, read, close) */
+static int io_file_init(void){return ub_bd_ufs_init();}
+static int io_file_open(const char *p,uint32_t *h){return ub_bd_ufs_open(p,0,0,h);}
+static int io_file_read(uint32_t h,void *b,uint64_t n,uint64_t *got){return ub_bd_ufs_read(h,b,n,got);}
+static int io_file_close(uint32_t h){return ub_bd_ufs_close(h);}
 #define UB_TXT_SNIFFS 16u                  /* .txt files read per folder (4 KiB each); more are left out and said */
 #define UB_FLAT_DIRS 64u
 #define UB_FLAT_ENTRIES 4096u
@@ -209,7 +190,7 @@ static int scan_catalogue(const char *path,struct ub_catalogue *list,struct pick
  if(!valid_path(path)){copy(list->message,"Invalid USB directory",sizeof(list->message));return UB_BAD_PATH;}
  zero(list->items,sizeof(list->items));list->count=0;
  copy(list->dir,path,sizeof(list->dir));
- if((rc=UFS_OpenDir(path,&handle))!=0){pick_saw(ps,rc,0);copy(list->message,"Cannot open USB directory",sizeof(list->message));return UB_IO_ERROR;}
+ if((rc=ub_bd_ufs_opendir(path,&handle))!=0){pick_saw(ps,rc,0);copy(list->message,"Cannot open USB directory",sizeof(list->message));return UB_IO_ERROR;}
  if(!equal(path,"/mnt/usb")) {
   unsigned long k=length(path,UB_PATH_BYTES);
   copy(parent,path,sizeof(parent));while(k>8 && parent[k-1]!='/')k--;
@@ -220,7 +201,7 @@ static int scan_catalogue(const char *path,struct ub_catalogue *list,struct pick
  for(n=0;n<8192;n++) {
   char *name=(char *)record+11;uint32_t kind;
   zero(record,sizeof(record));result=0;
-  rc=UFS_ReadDir(handle,record,&result);
+  rc=ub_bd_ufs_readdir(handle,record,&result);
   if(rc==(int)0xffffd88bu&&skips<PICK_SKIPS){skips++;rc=0;continue;}   /* a child past the path limit: a single reader moves on */
   if(rc || !result)break;
   if(!valid_name(name,sizeof(record)-11)||pick_hidden(path,name))continue;   /* as in the flat view */
@@ -232,7 +213,7 @@ static int scan_catalogue(const char *path,struct ub_catalogue *list,struct pick
   copy_label(item.name,name,UB_NAME_BYTES);copy(item.path,full,UB_PATH_BYTES);
   scan_add(list,&item,pinned,&limited,&sorted);
  }
- closed=UFS_CloseDir(handle);
+ closed=ub_bd_ufs_closedir(handle);
  pick_saw(ps,rc,closed);
  if(rc||closed){zero(list->items,sizeof(list->items));list->count=0;copy(list->message,"USB directory read failed",sizeof(list->message));return UB_IO_ERROR;}
  if(io.txt.n&&(rc=io_file_init())!=0){pick_saw(ps,rc,0);skips=1;}   /* as each probe before its open; none read: said */
@@ -275,7 +256,7 @@ static int flat_folder(struct ub_catalogue *list,struct pick_scan *ps){
  if(io.head<io.tail){
   const char *dir=io.flat_dirs[io.head];unsigned level=io.flat_level[io.head];uint32_t handle=0,skips=0;int rc=0,closed;void *result;
   io.head++;txt_begin();
-  if((rc=UFS_OpenDir(dir,&handle))!=0) {
+  if((rc=ub_bd_ufs_opendir(dir,&handle))!=0) {
    pick_saw(ps,rc,0);
    if(!level){copy(list->message,"Cannot open USB directory",sizeof(list->message));return UB_IO_ERROR;}
    io.unsearched=1;   /* an unreadable folder below the root is left out, and said */
@@ -284,14 +265,14 @@ static int flat_folder(struct ub_catalogue *list,struct pick_scan *ps){
   for(;;) {
    char *name=(char *)record+11;
    zero(record,sizeof(record));result=0;
-   rc=UFS_ReadDir(handle,record,&result);
+   rc=ub_bd_ufs_readdir(handle,record,&result);
    if(rc==(int)0xffffd88bu&&skips<PICK_SKIPS){skips++;io.skipped=1;rc=0;continue;}   /* a single reader moves on */
    if(rc || !result)break;
-   if(++io.entries>UB_FLAT_ENTRIES){pick_saw(ps,0,UFS_CloseDir(handle));io.too_many=TOO_MANY_ENTRIES;return FLAT_TOO_MANY;}
+   if(++io.entries>UB_FLAT_ENTRIES){pick_saw(ps,0,ub_bd_ufs_closedir(handle));io.too_many=TOO_MANY_ENTRIES;return FLAT_TOO_MANY;}
    if(!valid_name(name,sizeof(record)-11) || pick_hidden(dir,name))continue;
    if(record[10]==4) {
     if(level>=UB_FLAT_DEPTH){io.unsearched=1;continue;}
-    if(io.tail==UB_FLAT_DIRS){pick_saw(ps,0,UFS_CloseDir(handle));io.too_many=TOO_MANY_FOLDERS;return FLAT_TOO_MANY;}
+    if(io.tail==UB_FLAT_DIRS){pick_saw(ps,0,ub_bd_ufs_closedir(handle));io.too_many=TOO_MANY_FOLDERS;return FLAT_TOO_MANY;}
     if(join(io.flat_dirs[io.tail],dir,name)){io.flat_level[io.tail]=(unsigned char)(level+1);io.tail++;}
     else io.too_long=1;
     continue;
@@ -300,12 +281,12 @@ static int flat_folder(struct ub_catalogue *list,struct pick_scan *ps){
    if(record[10]!=8 || !(text_name(name)||ub_engines.sup_name(name)))continue;
    if(!join(full,dir,name)){io.too_long=1;continue;}
    if(txt_name(name)){txt_keep(name,full);continue;}
-   if(io.files==UB_MAX_ITEMS){pick_saw(ps,0,UFS_CloseDir(handle));io.too_many=TOO_MANY_FILES;return FLAT_TOO_MANY;}
+   if(io.files==UB_MAX_ITEMS){pick_saw(ps,0,ub_bd_ufs_closedir(handle));io.too_many=TOO_MANY_FILES;return FLAT_TOO_MANY;}
    zero(&item,sizeof item);item.kind=UB_KIND_FILE;
    copy_label(item.name,name,UB_NAME_BYTES);copy(item.path,full,UB_PATH_BYTES);
    list->items[io.files++]=item;
   }
-  closed=UFS_CloseDir(handle);
+  closed=ub_bd_ufs_closedir(handle);
   pick_saw(ps,rc,closed);
   if(rc||closed){zero(list->items,sizeof(list->items));copy(list->message,"USB directory read failed",sizeof(list->message));return UB_IO_ERROR;}
   if(io.txt.n&&(rc=io_file_init())!=0){pick_saw(ps,rc,0);io.skipped=1;}   /* as each probe before its open; none read: said */
@@ -330,7 +311,7 @@ static int flat_folder(struct ub_catalogue *list,struct pick_scan *ps){
 }
 /* The attachment: exactly one readable sd disk in sysfs, and the vendor's /mnt/usb mounted. */
 static int pick_attached(struct ub_ufs_media *m) {
- return ub_ident_sysfs(PICK_ROOT,m)==UB_IDENT_READABLE&&UFS_GetMediaInfo("/mnt/usb",io.pick_mediainfo)==0;
+ return ub_ident_sysfs(PICK_ROOT,m)==UB_IDENT_READABLE&&ub_bd_ufs_mediainfo("/mnt/usb",io.pick_mediainfo)==0;
 }
 /* The folder fallback's line (bdplay's words alone): why one list could not hold the stick, then
  * the folder's own line when that listing is itself partial (it stays UB_LIMIT); written into the cell's list and

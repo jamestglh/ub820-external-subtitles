@@ -72,8 +72,8 @@ footer { padding-block: 24px 32px; border-top: 1px solid var(--line); font-size:
 <h1 id="ub820-helper">UB820 Helper</h1>
 <p>Your own subtitles and extra settings for the <strong>Panasonic DP-UB820</strong> Blu-ray player. Helper runs from a USB stick,
 lives in the player's memory and leaves its firmware untouched: unplug the player and it is stock again.</p>
-<p><a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4">Download 0.4</a>
-· <a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4">What's new in 0.4</a>
+<p><a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4.1">Download 0.4.1</a>
+· <a href="https://github.com/troleqmaster816/ub820-external-subtitles/releases/tag/v0.4.1">What's new in 0.4.1</a>
 · <a href="#set-it-up">Set it up</a>
 · <a href="#questions-and-fixes">Questions</a></p>
 <p align="center">
@@ -130,7 +130,7 @@ lives in the player's memory and leaves its firmware untouched: unplug the playe
 </tr>
 <tr>
 <td><strong>USB stick</strong></td>
-<td>Formatted as <strong>FAT32</strong>, in the <strong>front</strong> USB port. Use one Helper stick at a time.</td>
+<td>Formatted as <strong>FAT32</strong>. Use one Helper stick at a time.</td>
 </tr>
 </tbody>
 </table></div>
@@ -141,7 +141,7 @@ lives in the player's memory and leaves its firmware untouched: unplug the playe
 <li>Extract the release ZIP to the root of the USB stick, so that <code>LOADER.MKV</code> sits next to the <code>sub</code> folder.</li>
 <li>Copy your subtitle files anywhere on the stick. Folders are fine.</li>
 <li>Start from a fresh power-up. If Quick Start is on, unplug the player for a few seconds first.</li>
-<li>Put the stick in the front USB port, open <strong>USB &gt; Video</strong> and play <code>LOADER.MKV</code>. The player says the file
+<li>Put the stick in the player, open <strong>USB &gt; Video</strong> and play <code>LOADER.MKV</code>. The player says the file
    cannot be played: that is expected. Close the message.</li>
 <li>Play a disc and press <strong>INTERNET</strong> on the remote. The subtitle list opens.</li>
 </ol>
@@ -374,8 +374,8 @@ and the page says so.</p>
 </table></div>
 <h2 id="questions-and-fixes">Questions and fixes</h2>
 <p><strong>Helper does not start.</strong> Start from a fresh power-up: unplug the player for a few seconds, then play
-<code>LOADER.MKV</code> from <strong>USB &gt; Video</strong>. Check that the stick is FAT32, in the front port, and that <code>LOADER.MKV</code> is next
-to the <code>sub</code> folder.</p>
+<code>LOADER.MKV</code> from <strong>USB &gt; Video</strong>. Check that the stick is FAT32 and that <code>LOADER.MKV</code> is next to the <code>sub</code>
+folder.</p>
 <p><strong>My file is not in the list.</strong> Helper lists <code>.srt</code>, <code>.sup</code> and <code>.txt</code> files with subtitles, up to 64 entries per
 folder.
 MicroDVD, ASS/SSA and VobSub (<code>.sub</code> with <code>.idx</code>) files are not read: convert them to <code>.srt</code>. Press YELLOW to see

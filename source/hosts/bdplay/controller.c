@@ -29,6 +29,7 @@
 #include "hosts/bdplay/lifecycle.h"
 #pragma GCC visibility pop
 #include "hosts/bdplay/io.h"
+#include "hosts/bdplay/ufs_gate.h"   /* the engines' and the closing check's way into libufs */
 #include "platform/os/payload_time.h"
 #include "platform/os/precision_wake.h"
 #include "features/subtitles/model/brightness_scale.h"   /* the percent scale */
@@ -53,16 +54,11 @@
 _Static_assert((int)UB_ENGINE_TEXT==(int)UB_RECOVER_TEXT&&(int)UB_ENGINE_PGS==(int)UB_RECOVER_PGS,"an engine's id is STATUS's recovery engine");
 
 #ifndef UB_HOST_TEST
-/* PGS mode: the firmware's own libufs, as apl_meda_bdplay 1.82 calls it (pgs_mode.h, lib/pgs/README.md). */
-extern int UFS_Init(void);
-extern int UFS_Open(const char *,uint32_t,uint32_t,uint32_t *);
-extern int UFS_Read(uint32_t,void *,uint64_t,uint64_t *);
-extern int UFS_Seek(uint32_t,int64_t,int,int64_t *);
-extern int UFS_Close(uint32_t);
+/* PGS and TEXT: the firmware's own libufs, through the one gate (ufs_gate.h) */
 /* the engines' platform: libufs, the observer's MOC reader and snapshot, the clock thread's snapshot of the
  * current playback, the presenter's grid */
 static const struct ub_pgs_platform pgs_platform={
- UFS_Init,UFS_Open,UFS_Read,UFS_Seek,UFS_Close,ub_hrt_moc_get,ub_hrt_obs_read,ub_clock_read,ub_hrt_next_vsync
+ ub_bd_ufs_init,ub_bd_ufs_open,ub_bd_ufs_read,ub_bd_ufs_seek,ub_bd_ufs_close,ub_hrt_moc_get,ub_hrt_obs_read,ub_clock_read,ub_hrt_next_vsync
 };
 /* TEXT mode's loader: libdl is in apl_meda_bdplay's DT_NEEDED;
  * called only from the TEXT producer thread. */
@@ -1595,6 +1591,8 @@ static int cat_finish(int result,const char *message){
 }
 static int pick_publish(int rc,const struct ub_catalogue *list,const char *msg,uint32_t epoch,uint64_t generation) {
  if(epoch!=bd.state.epoch || generation!=life_stamp())return cat_finish(UB_STALE,"Playback changed; refresh the menu");
+ /* the process is exiting (SessionEnd(0) closed the libufs gate): a listing cut by a refusal says nothing */
+ if(ub_bd_ufs_closing())return cat_finish(UB_STALE,"Playback changed; refresh the menu");
  if(rc==PICK_BUSY)return cat_finish(UB_STALE,"USB busy; try again");
  if(rc==PICK_CHANGED)return cat_finish(UB_STALE,"USB stick changed; try again");
  bd.state.count=list->count;bd.state.cat_kind=list->kind;copy(bd.state.dir,list->dir,sizeof(bd.state.dir));
