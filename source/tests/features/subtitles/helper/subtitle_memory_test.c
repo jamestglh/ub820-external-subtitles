@@ -51,6 +51,17 @@ static void prefs_tests(unsigned *cases){
  prefs_arm(&o,start);memcpy(s,start,8);s[0]=(unsigned char)-10;s[2]=1;assert(run(&o,s,1,3)==((1u<<PREF_POSITION)|(1u<<PREF_SIZE)));(*cases)++;
  /* luminance (byte1), byte5 and bytes 6/7 are never reported */
  prefs_arm(&o,start);memcpy(s,start,8);s[1]=(unsigned char)-4;s[6]=1;s[7]=2;assert(!run(&o,s,1,4));(*cases)++;
+ /* External Off and On over a file (bdplay's pair swap, module -8): Off puts the player's 0 back and a step made
+  * there (-1) is the disc's own, never a choice; On writes the file's -8 back, which changes for good but is the
+  * value in effect: no choice to save. A real step while On still is one. */
+ prefs_arm(&o,start);memcpy(s,start,8);
+ s[5]=0;s[0]=0;assert(!run(&o,s,1,4));
+ s[0]=(unsigned char)-1;assert(!run(&o,s,1,4));
+ s[5]=1;assert(!run(&o,s,1,4));
+ s[0]=(unsigned char)-8;{unsigned m=run(&o,s,1,3);
+  assert(m==1u<<PREF_POSITION&&!prefs_is_choice(PREF_POSITION,o.base[PREF_POSITION],-8));}
+ s[0]=(unsigned char)-9;assert(run(&o,s,1,3)==1u<<PREF_POSITION&&prefs_is_choice(PREF_POSITION,o.base[PREF_POSITION],-8));
+ assert(!prefs_is_choice(PREF_SIZE,2,2)&&prefs_is_choice(PREF_SIZE,1,2)&&!prefs_is_choice(PREF_SIZE,7,2));(*cases)++;
 }
 static void memory_tests(unsigned *cases){
  static struct sub_memory m,file;static char out[96*1024];size_t n;char dir[256];
@@ -297,6 +308,6 @@ int main(void){
  unsigned cases=0;
  delta_tests(&cases);
  prefs_tests(&cases);memory_tests(&cases);record_tests(&cases);disc_tests(&cases);display_tests(&cases);second_stick_tests(&cases);
- printf("subtitle_memory_test passed: %u cases; arming, stock resets A/B/C, manual zero values, stability and ranges; memory file; scheduling; records (the disc id grammar, sync save); disc LRU, learning, D in ms, 0.3.1 migration and downgrade\n",cases);
+ printf("subtitle_memory_test passed: %u cases; arming, stock resets A/B/C, manual zero values, stability and ranges, the pair swap at External Off/On; memory file; scheduling; records (the disc id grammar, sync save); disc LRU, learning, D in ms, 0.3.1 migration and downgrade\n",cases);
  return 0;
 }

@@ -59,6 +59,13 @@ static int prefs_value_ok(unsigned field,unsigned char raw){
  }
  return 0;
 }
+/* A field that changed for good (prefs_sample) is a choice to save only when it differs from the value in effect
+ * (current: the module's own key): bdplay's controller writes the file's pair back at the viewer's On (the
+ * player's own stood there while Off), and the value it writes is the one in effect, no choice. */
+static int prefs_is_choice(unsigned field,unsigned char raw,int current){
+ int v=field==PREF_POSITION?(signed char)raw:raw;
+ return prefs_value_ok(field,raw)&&v!=current;
+}
 /* One stable reading. Returns a mask (1<<field) of fields that changed for
  * good; their new values are in o->base. */
 static unsigned prefs_sample(struct prefs_obs *o,const unsigned char s[8],int loaded){

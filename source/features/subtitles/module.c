@@ -262,15 +262,16 @@ static int playdat_stable(unsigned char out[8]){
  if(memcmp(a,b,8))return -1;
  memcpy(out,a,8);return 0;
 }
-/* Position and size chosen in the player's own menu: CONFIG keys of this module (W1). */
+/* Position and size chosen in the player's own menu: CONFIG keys of this module (W1); the value in effect again
+ * (the file's pair written back at the viewer's On) is no choice. */
 static void prefs_apply(unsigned mask){
  if(mask&(1u<<PREF_POSITION)){
   int v=(int)(signed char)prefs.base[PREF_POSITION];
-  if(v>=options[1].min&&v<=options[1].max){ub_config_stage(&options[1],v,UB_STORE_NOW,0);ub_log(ID,UB_ALWAYS,"subtitle position %d chosen in the player's menu; saving",v);}
+  if(prefs_is_choice(PREF_POSITION,prefs.base[PREF_POSITION],disc_style.position)&&v>=options[1].min&&v<=options[1].max){ub_config_stage(&options[1],v,UB_STORE_NOW,0);ub_log(ID,UB_ALWAYS,"subtitle position %d chosen in the player's menu; saving",v);}
  }
  if(mask&(1u<<PREF_SIZE)){
   int v=prefs.base[PREF_SIZE];
-  if(v>=options[2].min&&v<=options[2].max){ub_config_stage(&options[2],v,UB_STORE_NOW,0);ub_log(ID,UB_ALWAYS,"subtitle size %s chosen in the player's menu; saving",size_names[v]);}
+  if(prefs_is_choice(PREF_SIZE,prefs.base[PREF_SIZE],disc_style.size)&&v>=options[2].min&&v<=options[2].max){ub_config_stage(&options[2],v,UB_STORE_NOW,0);ub_log(ID,UB_ALWAYS,"subtitle size %s chosen in the player's menu; saving",size_names[v]);}
  }
 }
 /* The player's own settings (play_dat, read only). Called first in engine_step, every tick while it runs. The

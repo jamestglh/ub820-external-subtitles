@@ -126,6 +126,17 @@ struct ub_bdplay_ctx {
  * them. gen: bumped by every change. The hooks' Set_Attr records are applied on this thread between two
  * steps of the controller (hook_drain), so no OPTIONS change falls inside a switch. */
  struct { int32_t rec[5]; uint32_t mask, gen; } settings;
+ /* The subtitle pair in play_dat (b0 position, b2 size), which the player's Subtitle Settings show and step from:
+  * the file's (hpos, hsize) while playback gen has a file and the viewer's intent is On, else the player's own
+  * (ppos, psize: as the start write found them, where stock left the disc's own subtitles; taken again at each On).
+  * The swap runs during playback, after apl_bdv's playback-start read of play_dat (ub_playdat_pair: on the player
+  * it moved the rows, not the disc's own subtitles); the end puts the player's pair back for the next disc
+  * (pair_step, or that Open's start write). valid: a
+  * file's start write was made for gen, or the player's pair is still to be put back after it (its end, or another
+  * Open before that); held: play_dat holds the file's pair; ready: stock's post-Open read (0x1894c, the whole
+  * Set_Attr record) took the file's pair to TEXT, or UB_PAIR_READ_MS passed since the write (at): the file's pair
+  * leaves only then. */
+ struct { uint32_t valid,gen,held,ready,at; int8_t hpos,ppos; uint8_t hsize,psize; } pair;
  /* Helper's synchronization offset D (sync_offset.h): one value in ms for every engine and
  * every engine switch, owned here; the engines get it through sync_push_own. A sequence
  * lock: the one writer (sync_store, this thread)
@@ -395,6 +406,7 @@ static int32_t sync_now(void){return sync_read(0);}
 static int cand_loading(void);
 static void hint_open_step(void);
 static void open_start_write(int style);
+static void pair_step(void);
 static int open_waits_hint(void);
 #define UB_REMEMBERED_MISSING "Remembered subtitle file could not be opened"
 /* The playback this controller serves is current (OPENING or ACTIVE): a hint for its steps; what stock can see
@@ -1374,6 +1386,7 @@ static void sync_tick(void){
  sync_line_poll();
  {int r=lines_ready();if(r!=bd.lines_ready_seen){bd.lines_ready_seen=r;bd.status_dirty=1;}}   /* readiness alone changes the status (LINES) */
  sync_playdat_mirror();
+ pair_step();   /* play_dat b0 and b2: the file's pair while it is shown, else the player's */
  /* TEXT read its file again (a manual encoding, detection again): published at once, not
   * with whatever publishes next */
  if(text_encoding_packed()!=bd.state.text_encoding)bd.status_dirty=1;
@@ -3076,14 +3089,50 @@ static void open_inputs(const struct ub_bdplay_hint *h){
 }
 /* The natural Open's start bytes, right before its decision (start_engine, cand_end's C3) and only while its job
  * is still claimed and in time: an Open given up or replaced before it was decided never leaves its bytes in play_dat
- * (a later Open decided without a hint reads b5 as stock left it). One non-blocking try; never under life_lock. */
+ * (a later Open decided without a hint reads b5 as stock left it). With style (a file opens) b0 and b2 get the file's
+ * pair, which stock's post-Open read hands to TEXT, and the player's pair is kept for when the file is not shown;
+ * without, the player's own stay (an earlier file's pair still there is put back first). One non-blocking try; never
+ * under life_lock. */
 static void open_start_write(int style){
- int rc;
+ int rc,back;unsigned char was[2];
  if(!bd.cand.start.valid)return;
  bd.cand.start.valid=0;
  if(ctl_check(&bd.cand.scope,CTL_N_LIVE|CTL_N_TIME))return;
- CTL_SLOW(3);rc=ub_playdat_start(style,bd.cand.start.position,bd.cand.start.size,bd.cand.start.sync,bd.cand.start.code,bd.cand.start.on);
- if(rc)ub_log_line("life","gen %u: play_dat start bytes not written (%s); the player's values stay",bd.cand.scope.job,rc==-2?"busy":"unreadable");
+ back=bd.pair.valid&&bd.pair.held;   /* a playback before this one left its file's pair (pair_step did not put it back yet) */
+ CTL_SLOW(3);rc=ub_playdat_start(style||back,style?bd.cand.start.position:bd.pair.ppos,style?bd.cand.start.size:bd.pair.psize,
+                                  bd.cand.start.sync,bd.cand.start.code,bd.cand.start.on,was);
+ if(rc){ub_log_line("life","gen %u: play_dat start bytes not written (%s); the player's values stay",bd.cand.scope.job,rc==-2?"busy":"unreadable");return;}
+ if(!style){bd.pair.valid=0;return;}
+ if(!back){bd.pair.ppos=(int8_t)was[0];bd.pair.psize=was[1];}
+ bd.pair.hpos=bd.cand.start.position;bd.pair.hsize=bd.cand.start.size;
+ bd.pair.valid=1;bd.pair.gen=bd.cand.scope.job;bd.pair.held=1;bd.pair.ready=0;bd.pair.at=log_ms();
+}
+#define UB_PAIR_READ_MS 2000u   /* no post-Open record by then: stock read play_dat long before (it reads it at once) */
+/* Every tick: play_dat's pair follows what is on screen. The viewer's On (the popup's External row, the menu's On, a
+ * SELECT) writes the file's pair, TEXT's height and size now (Helper's settings record: the start's, a Configurator
+ * height), and keeps the pair it replaces as the player's (a step made while Off included); the viewer's Off and the
+ * playback's end put the player's back, so the next disc, with a file or without, finds the player's own. A busy
+ * lock is tried again on a later tick; not while an Open waits for its hint (its start write puts the pair back). */
+static void pair_step(void){
+ int want,rc;int8_t pos;uint8_t size;unsigned char was[2];
+ if(!bd.pair.valid||open_waits_hint())return;
+ want=bd.pair.gen==bd.gen&&!bd.gen_done&&display_intent();
+ if(want==(int)bd.pair.held)return;
+ if(!want&&bd.pair.gen==bd.gen&&!bd.gen_done&&!bd.pair.ready&&log_ms()-bd.pair.at<UB_PAIR_READ_MS)return;   /* the file's pair
+                                                         * goes to TEXT first (a start with the viewer's Off) */
+ pos=bd.pair.ppos;size=bd.pair.psize;
+ if(want){
+  if(bd.settings.mask>>UB_ATTR_POSITION&1u)bd.pair.hpos=(int8_t)-bd.settings.rec[UB_ATTR_POSITION];
+  if(bd.settings.mask>>UB_ATTR_SIZE&1u&&bd.settings.rec[UB_ATTR_SIZE]>=0&&bd.settings.rec[UB_ATTR_SIZE]<=2)bd.pair.hsize=(uint8_t)bd.settings.rec[UB_ATTR_SIZE];
+  pos=bd.pair.hpos;size=bd.pair.hsize;
+ }
+ CTL_SLOW(3);rc=ub_playdat_pair(pos,size,was);
+ if(rc==-2)return;   /* held by stock this instant: a later tick */
+ if(rc){bd.pair.valid=0;ub_log_line("life","gen %u: play_dat position and size not written (unreadable)",bd.pair.gen);return;}
+ if(want){bd.pair.ppos=(int8_t)was[0];bd.pair.psize=was[1];}
+ bd.pair.held=(uint32_t)want;
+ ub_log_line("life","gen %u: play_dat position %d size %u, %s",bd.pair.gen,(int)pos,(unsigned)size,want?"the file's":"the player's own");
+ if(!want&&(bd.pair.gen!=bd.gen||bd.gen_done))bd.pair.valid=0;
 }
 /* The inputs decided, with the hint or without it, and the first probe (checked on the job: not CLAIMED or past the
  * hook's deadline, the candidate is dropped now). The hint only while its wait is in time. The disc is bound into the
@@ -3158,6 +3207,7 @@ static int attr_apply(const struct ctl_scope *s,const int32_t *attrs) {
   memcpy(rec,attrs,sizeof rec);
   if(s && attrs[0]==UB_ATTR_SYNC && ub_attr_valid(attrs) && !atomic_read(&bd.sync_window)){SWITCH_SEAM(9);sync_row_edit(s,attrs[UB_ATTR_SYNC]);}
   rec[UB_ATTR_SYNC]=0;pass=rec;
+  if(s&&attrs[0]==UB_ATTR_WHOLE&&bd.pair.gen==bd.gen)bd.pair.ready=1;   /* stock's post-Open read took play_dat's pair */
  }
  if(ub_attr_valid(pass)){
   settings_merge_locked(pass);

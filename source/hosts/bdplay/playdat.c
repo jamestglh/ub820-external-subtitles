@@ -3,7 +3,8 @@
  * 0x1894c reads it after its own Open: {id 0, charcode b4, position -b0, font b2, sync b3}, each byte
  * sign-extended (ldrsb); byte5 == 1 means External On. The vendor also stores the external-caption toggle in
  * byte5. This unit is Helper's only writer of it (engage writes none): the natural Open's start
- * bytes from the start-up hint, the viewer's On/Off (b5) and D's mirror (b3). Helper holds the same lock and
+ * bytes from the start-up hint, the viewer's On/Off (b5), D's mirror (b3) and the subtitle pair (b0, b2: the
+ * file's while it is shown, else the player's own). Helper holds the same lock and
  * writes only the bytes it changes, so the bytes it does not own (1, 6, 7) cannot be clobbered. Called on the
  * controller's thread only, which never waits: the lock is tried once without blocking, and a held lock
  * (the stock srt thread holds it about once a second for well under a millisecond) is the caller's busy. No
@@ -57,20 +58,34 @@ int ub_playdat_set_sync(int8_t sync) {
  rc=h.record[3]==want?0:ub_playdat_write(&h,3,want);
  ub_playdat_end(&h);return rc;
 }
-/* The natural Open's start bytes from the start-up hint: b0 position and b2 size only with style (a file will be
- * drawn: they are its height and size), b3 sync seconds, b4 character code and, when on >= 0, b5 External On; the
- * other bytes as they are. Without style b0 and b2 stay the player's own: its Subtitle Settings show them, and with no
- * file the disc's own subtitles are the ones on screen. One pwrite of the whole record, only when a byte differs.
- * 0 written (or already so), -2 busy, -1 failed. */
-int ub_playdat_start(int style,int8_t position,uint8_t size,int8_t sync,uint8_t code,int on) {
+/* The natural Open's start bytes from the start-up hint: b0 position and b2 size only with pair (the pair the
+ * controller wants there: a file's height and size, or the player's own put back), b3 sync seconds, b4 character
+ * code and, when on >= 0, b5 External On; the other bytes as they are. was: b0 and b2 as they were (the player's
+ * own, unless the controller's earlier pair is still there). One pwrite of the whole record, only when a byte
+ * differs. 0 written (or already so), -2 busy, -1 failed. */
+int ub_playdat_start(int pair,int8_t position,uint8_t size,int8_t sync,uint8_t code,int on,unsigned char was[2]) {
  struct ub_playdat h;unsigned char b[8];int rc=ub_playdat_begin(&h);
  if(rc)return rc;
  for(unsigned i=0;i<8;i++)b[i]=h.record[i];
- if(style){b[0]=(unsigned char)position;b[2]=size;}
+ was[0]=b[0];was[1]=b[2];
+ if(pair){b[0]=(unsigned char)position;b[2]=size;}
  b[3]=(unsigned char)sync;b[4]=code;
  if(on>=0)b[5]=on?1:0;
  rc=0;
  for(unsigned i=0;i<8;i++)if(b[i]!=h.record[i]){rc=pwrite(h.data_fd,b,8,0)==8?0:-1;break;}
+ ub_playdat_end(&h);return rc;
+}
+/* b0 position and b2 size (the subtitle pair the Subtitle Settings show), only when they differ; was: the pair as
+ * it was. apl_bdv applies b0 to the disc's own subtitles at playback start (0x5e5c4 -> 0x5c3e4) and when its
+ * Position row steps; it also caches b0/b1 on a stream event (0x426c4) and applies the cache later (0x43f10,
+ * 0x440e0). On the player (1.85) a pair written here during playback moved the rows, not the disc's subtitles, and
+ * that cache stayed 0. 0, -2, -1. */
+int ub_playdat_pair(int8_t position,uint8_t size,unsigned char was[2]) {
+ unsigned char b[3];struct ub_playdat h;int rc=ub_playdat_begin(&h);
+ if(rc)return rc;
+ was[0]=h.record[0];was[1]=h.record[2];
+ b[0]=(unsigned char)position;b[1]=h.record[1];b[2]=size;
+ rc=was[0]==b[0]&&was[1]==b[2]?0:pwrite(h.data_fd,b,3,0)==3?0:-1;
  ub_playdat_end(&h);return rc;
 }
 /* Stock 0x1894c's record after its own Open (one try: -2 busy, -1 unreadable). */

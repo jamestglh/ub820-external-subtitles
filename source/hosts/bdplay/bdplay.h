@@ -85,8 +85,10 @@ void ub_playdat_end(struct ub_playdat *h) UB_BD_LOCAL;
 int ub_playdat_set_byte5(unsigned char value) UB_BD_LOCAL;    /* the External On/Off byte: 0, -2, -1 */
 int ub_playdat_set_sync(int8_t sync) UB_BD_LOCAL;             /* b3, only when it differs: 0, -2, -1 */
 int ub_playdat_attrs(int32_t attributes[5], uint32_t *display) UB_BD_LOCAL;   /* the stock Open's record */
-/* the natural Open's start bytes from the start-up hint (b0, b2, b3, b4, and b5 when on >= 0): 0, -2, -1 */
-int ub_playdat_start(int style, int8_t position, uint8_t size, int8_t sync, uint8_t code, int on) UB_BD_LOCAL;
+/* the natural Open's start bytes from the start-up hint (b0 and b2 with pair, b3, b4, and b5 when on >= 0; was: b0
+ * and b2 before): 0, -2, -1 */
+int ub_playdat_start(int pair, int8_t position, uint8_t size, int8_t sync, uint8_t code, int on, unsigned char was[2]) UB_BD_LOCAL;
+int ub_playdat_pair(int8_t position, uint8_t size, unsigned char was[2]) UB_BD_LOCAL;   /* b0, b2 when they differ: 0, -2, -1 */
 
 /* ---- present/host_rt.c (presenter thread, observer thread) -------------------------------------------- */
 void ub_hrt_init_payload(void) UB_BD_LOCAL;         /* bootstrap: the presenter's runtime on the firmware's X */

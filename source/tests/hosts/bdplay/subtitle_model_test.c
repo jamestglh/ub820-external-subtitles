@@ -600,6 +600,54 @@ static void display_per_disc(unsigned *cases){
  ub_test_flush();assert(display_record()==-1);(*cases)++;
  session_close();
 }
+/* ---- play_dat's subtitle pair (b0 position, b2 size) ---- */
+/* play_dat as the player left it: position 0, size Large, b5 on */
+static void playdat_player(int on){
+ unsigned char rec[8]={0,0,2,0,0,0,0,0};int fd=open(play_path,O_WRONLY|O_CREAT|O_TRUNC,0600);
+ rec[5]=(unsigned char)on;assert(fd>=0&&write(fd,rec,8)==8);close(fd);
+}
+/* stock's step of its Position row while the disc's own subtitles show: b0 only */
+static void playdat_b0(int v){unsigned char b=(unsigned char)(signed char)v;int fd=open(play_path,O_WRONLY);assert(fd>=0&&pwrite(fd,&b,1,0)==1);close(fd);}
+static int pair_is(int pos,int size){unsigned char rec[8];int fd=open(play_path,O_RDONLY);assert(fd>=0&&read(fd,rec,8)==8);close(fd);return (signed char)rec[0]==pos&&rec[2]==size;}
+/* the start-up hint with the module's pair -5, Small (the tests' others use -8, Normal) */
+static void hint_pair(void){
+ struct ub_bdplay_hint h;memset(&h,0,sizeof h);
+ h.disc_flags=UB_HINT_D_MEMORY;h.known=UB_HINT_K_DISC;h.start_on=-1;h.start_position=-5;h.start_size=1;h.precision_on=1;
+ memcpy(h.disc_id,"0123456789abcdef0123456789abcdef",33);ub_test_hint(&h);
+}
+/* the whole record stock's post-Open read sends (play_dat's pair as the start write left it) */
+static void post_open(void){int32_t r[5]={0,0,5,1,0};assert(!ub_hook_set_attr(r));ub_test_tick();}
+static void subtitle_pair(unsigned *cases){
+ /* P1: a file opens On: the file's pair; the viewer's Off puts the player's back, On the file's again */
+ setup();hint_pair();playdat_player(1);
+ assert(!hook_open("/mnt/usb/sub/a.srt")&&fe.want&&pair_is(-5,1));post_open();assert(pair_is(-5,1));
+ popup(0);ub_test_tick();assert(!fe_shown()&&pair_is(0,2));
+ popup(1);ub_test_tick();assert(fe_shown()&&pair_is(-5,1));(*cases)++;
+ /* P2: a step of the disc's own while Off is the player's from then on; the file's pair is TEXT's height of now */
+ popup(0);ub_test_tick();playdat_b0(-3);ub_test_tick();assert(pair_is(-3,2));
+ {int32_t r[5]={UB_ATTR_POSITION,0,7,0,0};ub_test_ctl_lock();(void)attr_apply(0,r);ub_test_ctl_unlock();}   /* a Configurator height */
+ popup(1);ub_test_tick();assert(pair_is(-7,1));
+ popup(0);ub_test_tick();assert(pair_is(-3,2));(*cases)++;
+ /* P3: the playback ends with the file shown: the player's pair is back for the next disc */
+ popup(1);ub_test_tick();assert(pair_is(-7,1));
+ session_close();ub_test_tick();assert(pair_is(-3,2));(*cases)++;
+ /* P4: a disc left Off: the start write gives TEXT the file's pair, the player's comes back after stock's
+  * post-Open read; the first On writes the file's */
+ setup();hint_pair();playdat_player(0);
+ assert(!hook_open("/mnt/usb/sub/a.srt")&&!display_intent()&&pair_is(-5,1));
+ ub_test_tick();assert(pair_is(-5,1));
+ post_open();assert(pair_is(0,2));
+ popup(1);ub_test_tick();assert(pair_is(-5,1));(*cases)++;
+ session_close();ub_test_tick();assert(pair_is(0,2));
+ /* P5: stock holds the lock at the end: the next Open, with no file, puts the player's pair back itself */
+ setup();hint_pair();playdat_player(1);
+ assert(!hook_open("/mnt/usb/sub/a.srt")&&pair_is(-5,1));post_open();
+ {int lf=open(lock_path,O_RDWR|O_CREAT,0600);assert(lf>=0&&!flock(lf,LOCK_EX));
+  session_close();ub_test_tick();assert(pair_is(-5,1));   /* busy: not yet */
+  flock(lf,LOCK_UN);close(lf);}
+ assert(hook_open("/mnt/usb/sub/bad.srt")==3&&!fe.want&&pair_is(0,2));(*cases)++;
+ session_close();
+}
 /* ---- the encoding chosen per file ----------------------------------- */
 /* a SET_ENCODING answering the running engine's offer now (TEXT publishes its record for the file; the fake
  * engine's record here: its session, the file's key fe.key, a new seq); key: the file the answer names */
@@ -741,11 +789,12 @@ int main(void){
  interleavings(&cases);
  readiness(&cases);
  display_per_disc(&cases);
+ subtitle_pair(&cases);
  encoding_per_file(&cases);
  reset_every_unit(&cases);
  {const char *names[]={"play","lock","hint","selection","commit","saved","display"};char p[200];
   for(unsigned i=0;i<7;i++){snprintf(p,sizeof p,"%s/%s",dir,names[i]);unlink(p);}}
  assert(!rmdir(dir));
- printf("subtitle_model_test passed: %u cases; D and the player's row with and without the window, the live edit of D, D following the source, the Folders view, the hooks with and without an engine, the Open's file, the one silent retry, interleavings and receipts, the readiness receipt (APPLIED when read, empty, one silent retry, the previous file back with its D, Off over a late READY, a newer SELECT, a refused check, the deadline, no loop, Close, the firmware Open, the display intent and play_dat byte 5, saves only for a read file, a probe meeting another playback, PGS never empty), the disc keeps only the viewer choices (SELECT, RED, the popup; never the firmware STOP / PLAY switches), the encoding per file (another file's key STALE, APPLIED once read, REFUSED with the file as it was, overtaken, Not now without a re-read, commits one at a time to the helper, the file gone, invalid requests), a viewer's On/Off just before the ending\n",cases);
+ printf("subtitle_model_test passed: %u cases; D and the player's row with and without the window, the live edit of D, D following the source, the Folders view, the hooks with and without an engine, the Open's file, the one silent retry, interleavings and receipts, the readiness receipt (APPLIED when read, empty, one silent retry, the previous file back with its D, Off over a late READY, a newer SELECT, a refused check, the deadline, no loop, Close, the firmware Open, the display intent and play_dat byte 5, saves only for a read file, a probe meeting another playback, PGS never empty), the disc keeps only the viewer choices (SELECT, RED, the popup; never the firmware STOP / PLAY switches), play_dat's pair (the file's while shown, the player's at Off, at the end and at a disc left Off), the encoding per file (another file's key STALE, APPLIED once read, REFUSED with the file as it was, overtaken, Not now without a re-read, commits one at a time to the helper, the file gone, invalid requests), a viewer's On/Off just before the ending\n",cases);
  return 0;
 }
