@@ -1027,7 +1027,14 @@ int main(void){
    fl_down();ub_hook_ext_text(t,&k);assert(!strcmp(t,"Off"));
    /* no context: stock's own provider */
    ub_get_ctx=0;ub_original_ext_text=sp_stock_ext_text;t[0]=0;ub_hook_ext_text(t,&k);assert(!strcmp(t,"stock"));
-   ub_get_ctx=sp_get_ctx;ub_original_ext_text=0;sp_helper_status(1);(void)sp_sync();}
+   ub_get_ctx=sp_get_ctx;
+   /* External Subtitle's own popup (0x16) is current: each ▲▼ moves the player's field at once and
+    * the Helper's status a round trip later, so the popup's value is stock's (on the player, fast
+    * presses left the popup on the previous value while the subtitles followed each press) */
+   sp_helper_status(1);*field(sp_ctx,SP_ON_OFF)=0;*field(sp_ctx,PAGE_OFF)=SP_POPUP_EXTERNAL;
+   t[0]=0;ub_hook_ext_text(t,&k);assert(!strcmp(t,"stock"));
+   *field(sp_ctx,PAGE_OFF)=SP_PAGE;ub_hook_ext_text(t,&k);assert(!strcmp(t,"On"));
+   ub_original_ext_text=0;sp_helper_status(1);(void)sp_sync();}
   /* the page closed: nothing */
   *field(sp_ctx,SP_WINDOW_OFF+SP_PAGE*4u)=0;sp_helper_status(0);assert(!sp_sync());sp_helper_status(1);*field(sp_ctx,SP_WINDOW_OFF+SP_PAGE*4u)=1;
   checks++;

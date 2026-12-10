@@ -58,7 +58,9 @@
  *    ctx+0x3394) for the same four callers: ub_hook_ext_text answers from the same External
  *    state as the rows, so the page never shows "Off" next to the On rows (on the
  *    player: after RED from the External Subtitles overlay ctx+0x3394 stayed Off until the
- *    page was reopened; after the popup it followed at once);
+ *    page was reopened; after the popup it followed at once). In that popup itself (0x16
+ *    current) stock answers: each ▲▼ sets ctx+0x3394 at once and the status follows a round
+ *    trip later, so a fast press left the popup on the previous value;
  *  - while a popup is the current page (External Subtitle's, 0x16) stock greys the page's
  *    other rows for it: sp_sync leaves the states alone until the page is current again;
  *  - the Subtitle Configurator row's label is the payload's own (sp_sync sets the row's
@@ -75,6 +77,7 @@
 #define SP_SLOTS 15u                 /* smngbr_base_btn_01..15 */
 #define SP_PAGE_STRIDE 300u
 #define SP_WINDOW_OFF 0x400u         /* ctx + page*4: the page's window */
+#define SP_POPUP_EXTERNAL 0x16u     /* External Subtitle's popup, while it is the current page */
 #define SP_ON_OFF 0x3394u            /* External Subtitle: 1 On (stock guard 0x192a54) */
 #define SP_SYNC_S_OFF 0x338cu        /* the native sync row's seconds (0x191b14) */
 #define SP_LABEL_CONFIGURATOR 0x12b3u   /* empty in every language column (native_text.c) */
@@ -242,11 +245,11 @@ static int sp_key(unsigned int key){
  return rc;
 }
 /* External Subtitle's value: On / Off (texts 0xb03 / 0xb02, as stock) from the same External
- * state as the rows (sp_on). */
+ * state as the rows (sp_on); in its own popup stock's (the player's field leads the status). */
 void ub_hook_ext_text(char *out,unsigned int *kind){
  void *ctx=ub_get_ctx?ub_get_ctx(0x27):0;const char *t;int on;
  if(!out)return;
- if(ctx&&(t=gettext_ppro2((on=sp_on(ctx))!=0?0xb03u:0xb02u))!=0&&strlen(t)<32){
+ if(ctx&&*field(ctx,PAGE_OFF)!=SP_POPUP_EXTERNAL&&(t=gettext_ppro2((on=sp_on(ctx))!=0?0xb03u:0xb02u))!=0&&strlen(t)<32){
   memcpy(out,t,strlen(t)+1);if(kind)*kind=1;sp_ext_rendered=on;return;
  }
  sp_ext_rendered=-1;
