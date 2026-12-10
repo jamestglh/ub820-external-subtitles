@@ -387,9 +387,9 @@ int main(void){
    CHECK(premain_parts[0].target.installed&&premain_parts[0].target.code.image==0x40100000u&&premain_parts[0].target.code.span==0x4000&&
          premain_parts[0].target.code.gateways==1&&premain_parts[0].target.code.gateway[0]==0x40200000u);
    k=fopen(UB_KMSG,"a");CHECK(k!=0);
-   if(k){fprintf(k,"3,101,99999999999,-;fake_pm[%d]: unhandled level 3 translation fault (11) at 0x00000010, esr 0x92000047\n",round==4?pid+100000:pid);
-    if(round==3)fprintf(k,"6,102,99999999999,-;another line in between\n");
-    fprintf(k,"3,103,99999999999,-;pc : [<%016x>] lr : [<%016x>] pstate: 00070030\n",pcs[round],lrs[round]);fclose(k);}
+   if(k){fprintf(k,"3,101,999999999999999,-;fake_pm[%d]: unhandled level 3 translation fault (11) at 0x00000010, esr 0x92000047\n",round==4?pid+100000:pid);
+    if(round==3)fprintf(k,"6,102,999999999999999,-;another line in between\n");
+    fprintf(k,"3,103,999999999999999,-;pc : [<%016x>] lr : [<%016x>] pstate: 00070030\n",pcs[round],lrs[round]);fclose(k);}
    ub_core_tick();stop(pid);ub_core_tick();
    if(!round){CHECK(premain_parts[0].tripped);CHECK(log_has("crashed with pc 40200008 lr 00011766 inside part 'clock'"));premain_parts[0].tripped=0;}
    else CHECK(!premain_parts[0].tripped);

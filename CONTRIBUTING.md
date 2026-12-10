@@ -291,7 +291,7 @@ Several payloads may live in the same process, one per module part.
 
 ## Testing
 
-- `python source/tests/run_tests.py` runs the host tests (x86, WSL). Add a
+- `python source/tests/run_tests.py` runs the host tests (x86, WSL or native Linux). Add a
   test for any parser or decision logic next to the tests of its layer, as the
   tree it tests is laid out (`tests/features/region/region_test.c` tests
   `features/region/`); job names stay the file names. `config_test` builds the real module set and checks
@@ -317,6 +317,18 @@ Several payloads may live in the same process, one per module part.
 The build scripts run on Windows with WSL Ubuntu. Install
 `arm-linux-gnueabihf-gcc`, `gcc` and `qemu-arm` in WSL, and Python with
 `pyelftools`, `capstone` and `keystone-engine` on Windows.
+
+They also run natively on Linux (Ubuntu and its derivatives), where every
+command runs directly instead of through `wsl.exe`. Install the same tools
+there; `bubblewrap` lets the tests run in parallel and `ccache` is optional:
+
+```sh
+sudo apt install gcc gcc-arm-linux-gnueabihf qemu-user rsync bubblewrap ccache
+pip install pyelftools capstone keystone-engine   # in a virtualenv
+```
+
+The commands below are the same; on Linux set the firmware paths with
+`export` instead of `$env:`.
 
 Offline, without firmware files (engage only, from the committed generated
 payloads; not a substitute for the full build before a commit):

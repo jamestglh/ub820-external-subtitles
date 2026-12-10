@@ -15,6 +15,7 @@ the build in WSL as the tests):
 
     python tools/ui/make_room_assets.py <firmware>/romfs/local/fonts
 """
+import os
 import re
 import shlex
 import subprocess
@@ -35,11 +36,11 @@ W, H = 1920, 1080
 
 def linux(p):
     s = str(Path(p).resolve()).replace("\\", "/")
-    return "/mnt/" + s[0].lower() + s[2:]
+    return "/mnt/" + s[0].lower() + s[2:] if os.name == "nt" else s
 
 
 def wsl(cmd):
-    r = subprocess.run(["wsl.exe", "-d", "Ubuntu", "--", "bash", "-lc", cmd], capture_output=True, text=True)
+    r = subprocess.run([*(["wsl.exe", "-d", "Ubuntu", "--"] if os.name == "nt" else []), "bash", "-lc", cmd], capture_output=True, text=True)
     if r.returncode:
         sys.exit(r.stdout + r.stderr)
     return r.stdout

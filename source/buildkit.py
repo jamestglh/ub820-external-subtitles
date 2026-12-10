@@ -1,4 +1,5 @@
-"""Execution helpers shared by build.py and tests/run_tests.py (Windows host, tools in WSL).
+"""Execution helpers shared by build.py and tests/run_tests.py (a Windows host with the tools in WSL,
+or a Linux host with the tools installed natively).
 
 parallel(cmds)  one bash fragment that runs independent commands at the same time, at most
                 UB820_JOBS (default: the CPU count in WSL) at once. Each command's output goes
@@ -14,6 +15,9 @@ CCACHE          shell prefix putting Ubuntu's ccache masquerade directory (/usr/
                 (direct mode: the source and every header it includes), so a hit gives the
                 bytes the same compile would produce. Links and multi-source compile-and-link
                 commands pass through uncached. UB820_CCACHE=0 turns it off.
+
+toolchain(*opts)  the prefix that runs a command in the toolchain's Linux: wsl.exe -d Ubuntu with
+                opts on Windows, nothing on Linux (the command runs directly).
 
 The project's runners keep using one wsl.exe call per step; a step with many compiles
 becomes one call through parallel() instead of one call per compile.
@@ -112,8 +116,13 @@ def depfile_paths(text):
     return out
 
 
+def toolchain(*opts):
+    """The argv prefix that runs a command in the toolchain's Linux (see the module notes)."""
+    return ['wsl.exe', '-d', 'Ubuntu', *opts] if os.name == 'nt' else []
+
+
 def wsl(p):
-    """The WSL path of a Windows path, as every runner passes it to the compiler."""
+    """The WSL path of a Windows path, as every runner passes it to the compiler (on Linux: the path)."""
     s = str(Path(p).resolve()).replace('\\', '/')
     return '/mnt/' + s[0].lower() + s[2:] if len(s) > 1 and s[1] == ':' else s
 

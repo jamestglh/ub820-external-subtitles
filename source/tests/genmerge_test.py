@@ -90,6 +90,7 @@ class Repo:
         # the owner's hook stays as it was and still runs
         hooks = root / '.git/hooks'
         (hooks / 'pre-commit').write_text('#!/bin/sh\necho owner > "$(git rev-parse --git-path owner-ran)"\n', newline='\n')
+        (hooks / 'pre-commit').chmod(0o755)   # git on Linux skips a hook without its x bit
         self.owner_hook = (hooks / 'pre-commit').read_bytes()
         self.write(a='one', b='one', c='x')
         self.build()

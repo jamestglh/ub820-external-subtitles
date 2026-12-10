@@ -67,7 +67,7 @@ CLASS_A={'apl_bdv','apl_meda_bdplay','apl_meda_dvdv','apl_setting'}
 def linux(p):return K.wsl(p)
 def run(args,log):
  BUILD.mkdir(exist_ok=True)
- r=subprocess.run(['wsl.exe','-d','Ubuntu','--',*args],capture_output=True,text=True,encoding='utf-8',errors='replace')
+ r=subprocess.run([*K.toolchain('--'),*args],capture_output=True,text=True,encoding='utf-8',errors='replace')
  (BUILD/log).write_text(r.stdout+r.stderr)
  if r.returncode:raise RuntimeError((r.stdout+r.stderr)[-7000:])
  return r.stdout

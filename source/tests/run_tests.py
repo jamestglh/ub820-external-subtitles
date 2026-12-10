@@ -108,7 +108,7 @@ def linux(p):
  """The WSL path of a Windows path; a path in source/ is SRC's copy of it once the run has one."""
  p=Path(p).resolve()
  if SRC and (p==ROOT or ROOT in p.parents):return SRC+('/'+p.relative_to(ROOT).as_posix() if p!=ROOT else '')
- s=str(p).replace('\\','/');return '/mnt/'+s[0].lower()+s[2:]
+ return K.wsl(p)
 # one include root (build.py include_flags): every project #include is written from source/
 # the engine payload's sources besides bdplay's units (module.json): a test that includes
 # tests/hosts/bdplay/bdplay_units.h (the units in one translation unit) links them
@@ -131,7 +131,7 @@ def sh(cmd,sandbox=True):
  if STOPPED.is_set():return 125,'UB820 STOPPED'
  cut=deadline_cut()
  if cut is None:return 124,'UB820 TIMEOUT before the command started'
- r=subprocess.run(['wsl.exe','-d','Ubuntu','-e',*(SANDBOX if sandbox else []),*cut,'bash','-lc',pre+cmd],capture_output=True,text=True,encoding='utf-8',errors='replace')
+ r=subprocess.run([*K.toolchain('-e'),*(SANDBOX if sandbox else []),*cut,'bash','-lc',pre+cmd],capture_output=True,text=True,encoding='utf-8',errors='replace')
  return timed(r.returncode,cut),r.stdout+r.stderr
 def case_export():
  """The test-case variables of this run for every WSL command (ub_test_case.h): UB820_TEST_CASE (a
@@ -150,6 +150,9 @@ def timed(rc,cut):
  command the failfast stop killed is not a timeout."""
  if cut and rc in (124,137) and not STOPPED.is_set():TIMED_OUT.set()
  return rc
+# where a command's script file goes: Windows' temp folder (WSL reads it through /mnt/c); on Linux
+# not /tmp, which the sandbox replaces with its own (bwrap --tmpfs /tmp)
+SCRIPT_DIR=None if os.name=='nt' else '/var/tmp'
 # Windows limits a command line to 32767 characters; a compile batch with long paths (the
 # objects of config_test or sys_check) goes to bash from a file instead, unchanged
 LONG_COMMAND=12000
@@ -158,16 +161,16 @@ def sh_file(cmd,sandbox):
  if STOPPED.is_set():return 125,'UB820 STOPPED'
  cut=deadline_cut()
  if cut is None:return 124,'UB820 TIMEOUT before the command started'
- fd,path=tempfile.mkstemp(suffix='.sh',prefix='ub820-')
+ fd,path=tempfile.mkstemp(suffix='.sh',prefix='ub820-',dir=SCRIPT_DIR)
  try:
   with os.fdopen(fd,'w',encoding='utf-8',newline='\n') as f:f.write(cmd+chr(10))
-  r=subprocess.run(['wsl.exe','-d','Ubuntu','-e',*(SANDBOX if sandbox else []),*cut,'bash','-l',linux(path)],capture_output=True,text=True,encoding='utf-8',errors='replace')
+  r=subprocess.run([*K.toolchain('-e'),*(SANDBOX if sandbox else []),*cut,'bash','-l',linux(path)],capture_output=True,text=True,encoding='utf-8',errors='replace')
   return timed(r.returncode,cut),r.stdout+r.stderr
  finally:os.unlink(path)
 def sh_script(script):
  """A script too long for one Windows command line, run from a temporary file."""
  import tempfile
- fd,path=tempfile.mkstemp(suffix='.sh',prefix='ub820-')
+ fd,path=tempfile.mkstemp(suffix='.sh',prefix='ub820-',dir=SCRIPT_DIR)
  try:
   with os.fdopen(fd,'w',encoding='utf-8',newline='\n') as f:f.write('set -e'+chr(10)+script+chr(10))
   return sh('bash '+shlex.quote(linux(path)))
@@ -662,7 +665,7 @@ def sandbox_args(run_dir):
  if os.environ.get('UB820_TEST_SANDBOX','1')=='0':return []
  args=['bwrap','--dev-bind','/','/','--tmpfs','/tmp','--bind',run_dir,SANDBOX_TMP,
        '--unshare-ipc','--unshare-net','--unshare-pid','--proc','/proc','--die-with-parent','--']
- r=subprocess.run(['wsl.exe','-d','Ubuntu','-e',*args,'test','-d',SANDBOX_TMP],capture_output=True)
+ r=subprocess.run([*K.toolchain('-e'),*args,'test','-d',SANDBOX_TMP],capture_output=True)
  return args if r.returncode==0 else []
 
 # Each tree's last copy of source/ on WSL's file system, refreshed by rsync under a lock per tree; the
@@ -692,7 +695,7 @@ def source_cache_cmd(root):
  """Shell text bringing the cache of the tree at root up to date (in $_cache), under its lock (held
  until the shell ends)."""
  import hashlib
- src=str(Path(root).resolve()).replace('\\','/');src='/mnt/'+src[0].lower()+src[2:]
+ src=K.wsl(root)
  cache=f'{SRC_CACHE}/'+hashlib.sha1(src.encode()).hexdigest()[:16]
  evict=(f'ls -t {SRC_CACHE}/*.lock | tail -n +{SRC_CACHE_KEEP+1} | while read -r l; do '
         '( flock -n 9 && rm -rf -- "${l%.lock}" ) 9>>"$l"; done')   # the lock file stays: one lock per tree, ever
@@ -709,7 +712,7 @@ def shared_fixture_lock():
  while it runs: it never overlaps their fixtures, and sandboxed runs share it with each
  other. Returns the process holding it (closing its stdin releases it)."""
  lock="flock --shared %s -c 'echo locked; exec cat >/dev/null'"%'/tmp/ub820-fixtures.lock'
- p=subprocess.Popen(['wsl.exe','-d','Ubuntu','-e','bash','-c',lock.replace('--shared','--shared --nonblock')+' || { echo waiting; '+lock+'; }'],
+ p=subprocess.Popen([*K.toolchain('-e'),'bash','-c',lock.replace('--shared','--shared --nonblock')+' || { echo waiting; '+lock+'; }'],
                     stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
  line=p.stdout.readline()
  if line.startswith('waiting'):
@@ -765,7 +768,7 @@ def main():
  finally:
   if lock:lock.stdin.close();lock.wait()
   if not PARENT:
-   subprocess.run(['wsl.exe','-d','Ubuntu','--','rm','-rf','--',path],check=True)
+   subprocess.run([*K.toolchain('--'),'rm','-rf','--',path],check=True)
 
 def genmerge_check():
  """Merges never pick a side of generated/*: source/.gitattributes and genmerge.py on scratch repositories."""
@@ -1177,7 +1180,7 @@ def stop_commands():
  sandbox the run is serial and has nothing running."""
  if not SANDBOX:return
  pat='--bind '+RUN_DIR.replace('.','[.]')+' '+SANDBOX_TMP+' '
- subprocess.run(['wsl.exe','-d','Ubuntu','-e','pkill','-KILL','-f','--',pat],capture_output=True)
+ subprocess.run([*K.toolchain('-e'),'pkill','-KILL','-f','--',pat],capture_output=True)
 # -- the mutation runner (--mutate SPEC)
 def mutate_main(opts):
  """Every mutation proof through one runner. SPEC is JSON:
