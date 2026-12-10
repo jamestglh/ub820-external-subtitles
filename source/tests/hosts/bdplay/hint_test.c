@@ -8,6 +8,8 @@
  *   H4   the 6-byte request with its Open evidence; a second request while one is in flight waits in the pending
  *        slot; an answer for another generation is no hint; the query asked again over a new engage incarnation;
  *   LT28 the play_dat lock held by stock at the decision: decided, play_dat left; the viewer's Off in the hint;
+ *   H5   no file to open (no engine, rc 3): the start bytes without b0 and b2, the player's own position and size
+ *        staying (its Subtitle Settings show them; the disc's own subtitles are the ones on screen);
  *   X1   no ub_bus_* call with any level-1 lock held (every pthread mutex of the units counted per thread, the
  *        presenter's own counter, at every bus call of the controller through its seam);
  *   X2   the client used from no other thread (the bus's owner check in this test build: a hook's posts make no
@@ -205,6 +207,21 @@ static void h1_abandoned(void){
  play_read(rec);CHECK(!memcmp(rec,before,8)&&!fe.starts);
  session_end();stop();fe.on_probe=0;ub_life_test_open_wait(0);
 }
+/* H5: the hint in time but no file to open (sub.srt unreadable): decided "no engine"; play_dat keeps the player's own
+ * position and size (the hint's -5 and 1 would be a height no file uses), the other start bytes are written */
+static void h5_no_file(void){
+ unsigned char rec[8]={0,0,2,0,0,1,0,0};uint64_t took;int fd;
+ CASE("H5 no file");
+ srv_mode(S_ANSWER);srv_hint(hint_of(0,0,1));srv_clear();
+ start();CHECK(wait_until(link_ready,3000));
+ fd=open(play_path,O_WRONLY|O_TRUNC);CHECK(fd>=0&&write(fd,rec,8)==8);close(fd);   /* the player's own: position 0, Large */
+ fe.refuse="sub.srt";
+ CHECK(open_at(UB_DEFAULT_SRT,&took)==3&&took<1500&&!fe.starts);
+ play_read(rec);
+ CHECK(rec[0]==0&&rec[2]==2);                                     /* the player's position and size */
+ CHECK(rec[3]==0&&rec[4]==0&&rec[5]==0);                          /* the hint's sync and code; b5: the viewer's Off */
+ fe.refuse=0;session_end();stop();play_reset();
+}
 /* H3: the module switched off: decided at once without the hint */
 static void h3_off(void){
  uint64_t took;
@@ -283,7 +300,7 @@ int main(void){
  snprintf(play_path,sizeof play_path,"%s/play",dir);snprintf(lock_path,sizeof lock_path,"%s/lock",dir);
  bus_test_setup();
  {pthread_t st;CHECK(!pthread_create(&st,0,srv_main,0));
-  h1_in_time();h1_late();h1_abandoned();h3_off();h4();lt28_flock();
+  h1_in_time();h1_late();h1_abandoned();h5_no_file();h3_off();h4();lt28_flock();
   /* X1: every bus call the controller made, none with a lock held */
   CASE("X1");CHECK(x1_calls>100&&!x1_bad);
   /* X2: no bus call came from another thread (hooks, the io thread, the presenter's) ... */
@@ -292,5 +309,5 @@ int main(void){
   start();CHECK(wait_until(link_ready,3000));ub_test_ctl_bus_poke();CHECK(bus_defects==1);bus_defects=0;stop();
   pthread_mutex_lock(&sm);S.stop=1;pthread_mutex_unlock(&sm);pthread_join(st,0);}
  unlink(play_path);unlink(lock_path);rmdir(dir);
- return bus_test_end("hint_test","H1 in time, late and abandoned, H3 off, H4 pending, stale and reconnect, LT28 flock, the heartbeat's link, X1 no bus call under a lock, X2 one owner thread");
+ return bus_test_end("hint_test","H1 in time, late and abandoned, H5 no file, H3 off, H4 pending, stale and reconnect, LT28 flock, the heartbeat's link, X1 no bus call under a lock, X2 one owner thread");
 }

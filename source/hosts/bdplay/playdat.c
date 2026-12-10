@@ -57,14 +57,17 @@ int ub_playdat_set_sync(int8_t sync) {
  rc=h.record[3]==want?0:ub_playdat_write(&h,3,want);
  ub_playdat_end(&h);return rc;
 }
-/* The natural Open's start bytes from the start-up hint: b0 position,
- * b2 size, b3 sync seconds, b4 character code and, when on >= 0, b5 External On; bytes 1, 6 and 7 as they are.
- * One pwrite of the whole record, only when a byte differs. 0 written (or already so), -2 busy, -1 failed. */
-int ub_playdat_start(int8_t position,uint8_t size,int8_t sync,uint8_t code,int on) {
+/* The natural Open's start bytes from the start-up hint: b0 position and b2 size only with style (a file will be
+ * drawn: they are its height and size), b3 sync seconds, b4 character code and, when on >= 0, b5 External On; the
+ * other bytes as they are. Without style b0 and b2 stay the player's own: its Subtitle Settings show them, and with no
+ * file the disc's own subtitles are the ones on screen. One pwrite of the whole record, only when a byte differs.
+ * 0 written (or already so), -2 busy, -1 failed. */
+int ub_playdat_start(int style,int8_t position,uint8_t size,int8_t sync,uint8_t code,int on) {
  struct ub_playdat h;unsigned char b[8];int rc=ub_playdat_begin(&h);
  if(rc)return rc;
  for(unsigned i=0;i<8;i++)b[i]=h.record[i];
- b[0]=(unsigned char)position;b[2]=size;b[3]=(unsigned char)sync;b[4]=code;
+ if(style){b[0]=(unsigned char)position;b[2]=size;}
+ b[3]=(unsigned char)sync;b[4]=code;
  if(on>=0)b[5]=on?1:0;
  rc=0;
  for(unsigned i=0;i<8;i++)if(b[i]!=h.record[i]){rc=pwrite(h.data_fd,b,8,0)==8?0:-1;break;}

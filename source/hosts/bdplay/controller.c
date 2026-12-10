@@ -394,7 +394,7 @@ static int32_t sync_read(uint32_t *gen){
 static int32_t sync_now(void){return sync_read(0);}
 static int cand_loading(void);
 static void hint_open_step(void);
-static void open_start_write(void);
+static void open_start_write(int style);
 static int open_waits_hint(void);
 #define UB_REMEMBERED_MISSING "Remembered subtitle file could not be opened"
 /* The playback this controller serves is current (OPENING or ACTIVE): a hint for its steps; what stock can see
@@ -1730,7 +1730,7 @@ static int start_engine(const struct sub_engine *e,const char *path,int origin,i
  }
  __atomic_store_n(&bd.eng,e,__ATOMIC_RELEASE);bd.cur_committed=0;
  atomic_write(&bd.engine_present,1);   /* before the decision wakes the Open: its post-Open callbacks get 0 */
- if(bd.cand.scope.job)open_start_write();   /* an undecided natural Open's: stock's post-Open read takes them */
+ if(bd.cand.scope.job)open_start_write(1);   /* an undecided natural Open's: stock's post-Open read takes them */
  else CTL_FRESH();
  if(bd.cand.scope.job?ub_life_decide_open(bd.cand.scope.job,0):ub_life_set_loaded(bd.gen)){   /* a decided Open's
                                                          * retry sets loaded like any other start */
@@ -1933,7 +1933,7 @@ static void remembered_notice_end(void){
 static int open_no_engine(void){
  int v=ctl_check(&bd.cand.scope,CTL_N_LIVE|CTL_N_TIME);
  if(v)return v;
- open_start_write();(void)ub_life_decide_open(bd.cand.scope.job,3);
+ open_start_write(0);(void)ub_life_decide_open(bd.cand.scope.job,3);   /* no file: the player's position and size stay */
  return CTL_GO;
 }
 /* The candidate's file did not come to its engine, or failed for good, or ran out of time (why): C1-C4. Reached from a
@@ -3077,12 +3077,12 @@ static void open_inputs(const struct ub_bdplay_hint *h){
 /* The natural Open's start bytes, right before its decision (start_engine, cand_end's C3) and only while its job
  * is still claimed and in time: an Open given up or replaced before it was decided never leaves its bytes in play_dat
  * (a later Open decided without a hint reads b5 as stock left it). One non-blocking try; never under life_lock. */
-static void open_start_write(void){
+static void open_start_write(int style){
  int rc;
  if(!bd.cand.start.valid)return;
  bd.cand.start.valid=0;
  if(ctl_check(&bd.cand.scope,CTL_N_LIVE|CTL_N_TIME))return;
- CTL_SLOW(3);rc=ub_playdat_start(bd.cand.start.position,bd.cand.start.size,bd.cand.start.sync,bd.cand.start.code,bd.cand.start.on);
+ CTL_SLOW(3);rc=ub_playdat_start(style,bd.cand.start.position,bd.cand.start.size,bd.cand.start.sync,bd.cand.start.code,bd.cand.start.on);
  if(rc)ub_log_line("life","gen %u: play_dat start bytes not written (%s); the player's values stay",bd.cand.scope.job,rc==-2?"busy":"unreadable");
 }
 /* The inputs decided, with the hint or without it, and the first probe (checked on the job: not CLAIMED or past the
