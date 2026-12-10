@@ -90,8 +90,8 @@ struct ub_log_snap { unsigned long long ino,prev_ino; long long size,prev_size; 
 /* Writes the newest bytes of the log to out, at most budget (>= 2 * UB_LOG_LINE_MAX): the current
  * segment opened first, then UB_LOG_PREV (the same inode twice is one segment: a rotation between
  * the two opens), each read up to its size at its open; all of the current segment (its newest
- * budget bytes when larger), then the newest part of the predecessor that fills the rest, in file
- * order, each part starting at a line. When no identity line of this owner is in what was kept,
+ * budget bytes when larger, and then nothing of the predecessor), else the newest part of the
+ * predecessor that fills the rest, in file order, each part starting at a line. When no identity line of this owner is in what was kept,
  * the owner's current one goes first (the parts then chosen within the budget less that line).
  * 0, or -1 (nothing readable, a segment not readable up to its size, or out failed). */
 int ub_log_snapshot(int out,unsigned long long budget,struct ub_log_snap *snap);

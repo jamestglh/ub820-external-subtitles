@@ -4,6 +4,8 @@
  *              newest part of the predecessor that fills the rest, in file order, starting at a line;
  *              the last line of the current segment (a crash line) is always in it;
  *   big        a current segment larger than the budget alone: its newest part from a line on;
+ *   cut        the same with fixed line lengths, whatever the host's uptime: the bytes the cut
+ *              leaves (less than a line) hold a short line of the predecessor, which stays out;
  *   dedup      a rotation between the two opens (the same inode twice): the segment once;
  *   identity   no identity line of this owner in what was kept: the current one goes first (with
  *              the current segment number); one kept: nothing is added;
@@ -89,6 +91,25 @@ static void big(void){
  CHECK(!rc&&n<=BUDGET&&n>BUDGET-400&&whole_lines(snap,n));
  CHECK(!strstr(snap,"prev ")&&!strstr(snap,"cur 0 ")&&strstr(snap,"cur 399 ")&&strstr(snap,"crash: tail\n"));
 }
+/* path: n lines of exactly len bytes ("<stamp> <tag> <i> ...\n", the envelope whole_lines reads) */
+static void fixed_lines(const char *path,const char *tag,int n,int len){
+ FILE *f=fopen(path,"w");char l[200];
+ for(int i=0;f&&i<n;i++){
+  int k=snprintf(l,sizeof l,"%7d.0 %s %05d ",i,tag,i);
+  memset(l+k,'.',(size_t)(len-1-k));l[len-1]='\n';fwrite(l,1,(size_t)len,f);
+ }
+ CHECK(f&&!fclose(f));
+}
+static void cut(void){
+ struct ub_log_snap s;int rc;size_t n;
+ fresh();own();
+ /* 700 lines of 100 bytes: the budget's cut is at 4464, the next line at 4500, so the current
+  * part is 65500 bytes and 36 are left, room for one 20-byte line of the predecessor */
+ fixed_lines(UB_LOG_PREV,"p",10,20);fixed_lines(UB_LOG_FILE,"cur",700,100);
+ n=take(&s,&rc);
+ CHECK(!rc&&n==65500u&&whole_lines(snap,n));
+ CHECK(!strstr(snap," p ")&&!strncmp(snap,"     45.0 cur 00045 ",20));
+}
 static void rotate_now(void){rotate_by_hand();lines("after","late",3,10);}
 static void dedup(void){
  struct ub_log_snap s;int rc;size_t n;
@@ -159,6 +180,7 @@ static void small(void){
 int main(void){
  UB_CASE(0,newest);
  UB_CASE(0,big);
+ UB_CASE(0,cut);
  UB_CASE(0,dedup);
  UB_CASE(0,identity_rule);
  UB_CASE(0,exact);

@@ -129,13 +129,16 @@ static int walk(const struct seg *s,long long from,int out,const char *needle){
  return found;
 }
 /* Where each part starts for budget: all of the current segment (its newest bytes from a line when
- * larger), then the newest lines of the predecessor that fill the rest. 0, or -1 on a read failure. */
+ * larger), then the newest lines of the predecessor that fill the rest. A current segment cut at a
+ * line leaves no room for the predecessor: what the cut left over (less than a line) would let one
+ * old line in before the current tail, a gap with nothing to show it. 0, or -1 on a read failure. */
 static int select_parts(const struct seg *cur,const struct seg *prev,unsigned long long budget,long long *cur_from,long long *prev_from){
  unsigned long long left=budget;
  *cur_from=0;*prev_from=0;
  if(cur->fd>=0){
   if((unsigned long long)cur->size>left&&(*cur_from=line_start(cur,cur->size-(long long)left))<0)return -1;
   left-=(unsigned long long)(cur->size-*cur_from);
+  if(*cur_from>0){*prev_from=prev->fd>=0?prev->size:0;return 0;}
  }
  if(prev->fd>=0&&(unsigned long long)prev->size>left&&(*prev_from=line_start(prev,prev->size-(long long)left))<0)return -1;
  return 0;
